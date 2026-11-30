@@ -20,6 +20,15 @@
 #   --skip-hw-check  only for QNAP models with an ENE controller (TS-464,
 #                    TS-464EU, TR-464, TS-453D, Qu-X05 and others), whose
 #                    chip check fails
+#   --no-count       don't count this install (see below)
+#
+# Counting: after a new install succeeds, the script sends one anonymous
+# hit to the project's GoatCounter (omv-qnap-plugin.goatcounter.com), so
+# the maintainer can see how many people install the plugin. It sends the
+# event name "install" and a User-Agent with the plugin and OMV versions;
+# nothing about the machine or its owner. GoatCounter keeps no IP
+# addresses, only the country it looks up from one. Reruns and updates
+# are not counted. --no-count skips it.
 #
 # https://github.com/nader-eloshaiker/omv-qnap-plugin
 
@@ -32,6 +41,7 @@ SOURCES="/etc/apt/sources.list.d/omv-qnap.sources"
 KEYRING="/usr/share/keyrings/omv-qnap.asc"
 ISSUES="https://github.com/nader-eloshaiker/omv-qnap-plugin/issues"
 DRIVERS=(qnap8528-dkms qm2mod-dkms)
+COUNTER="https://omv-qnap-plugin.goatcounter.com/count"
 ENE_MODELS="TS-464, TS-464EU, TR-464, TS-453D, Qu-X05 and others"
 
 say()  { printf '\n==> %s\n' "$*"; }
@@ -287,14 +297,28 @@ print("true")' "$qm2" "$SKIP_HW_CHECK")" ||
     start_qnapd_again
 }
 
+# One anonymous hit for a new install (see the top of this file). Never
+# fails the install.
+count_install() {
+    local agent
+    agent="openmediavault-qnap-install/$(version openmediavault-qnap)"
+    agent="$agent (OpenMediaVault $(version openmediavault | cut -d. -f1))"
+    if wget -q -O /dev/null --timeout=5 --tries=1 --user-agent="$agent" \
+            "$COUNTER?p=install&e=true" < /dev/null 2> /dev/null; then
+        echo "Counted this install anonymously (--no-count skips this)."
+    fi
+}
+
 main() {
     set -euo pipefail
 
     SKIP_HW_CHECK=false
+    COUNT=true
     local arg
     for arg in "$@"; do
         case "$arg" in
             --skip-hw-check) SKIP_HW_CHECK=true ;;
+            --no-count) COUNT=false ;;
             # Older instructions; the driver now makes the check.
             -y|--yes) ;;
             *) die "Unknown option: $arg" ;;
@@ -314,6 +338,9 @@ main() {
     say "Updating the package lists"
     apt_get update
 
+    local new_install=true
+    installed openmediavault-qnap && new_install=false
+
     drivers
     plugin
     settings
@@ -324,6 +351,10 @@ main() {
             python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("driverstatus", ""))' \
             2> /dev/null || true)"
         [ -n "$status" ] && echo "Drivers: $status"
+    fi
+
+    if $COUNT && $new_install; then
+        count_install
     fi
 
     say "Done"

@@ -52,6 +52,27 @@ the way it did under QTS. No command line needed.
 
 See the [full feature list and screenshots](https://github.com/nader-eloshaiker/omv-qnap-plugin#features).
 
+## Already using the plugin? Updates have changed
+
+*November 2026.* From version **8.0.11**, the plugin updates itself
+through **System › Update Management**, like any other OMV package.
+Versions before 8.0.11 don't know about this yet, so they won't show new
+versions there. Check yours under **System › Plugins** (look for
+`openmediavault-qnap`).
+
+If you're on 8.0.10 or older, switch over once, either way:
+
+- **One command:** log in to the NAS as root and run the command in the
+  [Quick start](#quick-start) below. On a NAS that already has the plugin
+  it updates the plugin and drivers and keeps your fan and LED settings.
+- **Web interface:** download the latest `.deb` from the
+  [latest release](https://github.com/nader-eloshaiker/omv-qnap-plugin/releases/latest)
+  and upload it under **System › Plugins › Upload**, then click
+  **Install**. If **System › QNAP › Drivers** then offers **Set up
+  drivers**, click it to update the drivers too.
+
+After that, new versions appear in **Update Management** on their own.
+
 ## Quick start
 
 You need OpenMediaVault 8 already installed on your QNAP. If you are still
@@ -69,6 +90,10 @@ It installs the drivers first and goes on only if the driver recognises
 your QNAP model; on any other machine it removes what it added. Then it
 installs the plugin and turns on fan control. Then reload the OMV web page and
 open **System › QNAP › Status** to listen to your NAS go quiet.
+
+The script counts each new install with one anonymous hit, so I can see
+how many people use the plugin. Nothing about your NAS is sent. To skip
+it, end the command with `| bash -s -- --no-count` instead of `| bash`.
 
 **Or with the web interface only:**
 

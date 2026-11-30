@@ -53,7 +53,14 @@ your QNAP model; on any other machine it removes what it added. Then it
 installs the plugin and turns on fan control. Then sign in to the OMV web
 interface, reload the page, and open **System › QNAP › Status** to watch
 the fans and temperatures. New versions show up in **System › Update
-Management** like any other update.
+Management** like any other update. The script counts each new install
+with one anonymous hit (nothing about the NAS is sent); end the command
+with `| bash -s -- --no-count` to skip it.
+
+> **On 8.0.10 or older?** Those versions don't get updates through
+> Update Management. Switch over once by running the command above, or by
+> uploading the latest `.deb` under **System › Plugins**. From 8.0.11 on,
+> updates arrive on their own.
 
 Prefer not to use a command line? Use the web interface instead:
 
@@ -181,7 +188,9 @@ The [Quick start](#quick-start) above is all most people need. Either:
 - run `wget -O - https://nader-eloshaiker.github.io/omv-qnap-plugin/install | bash` as root (the
   [script](docs/install) adds the package repository, installs and loads
   the drivers, and installs the plugin only if the driver recognises the
-  board), or
+  board; it counts new installs with one anonymous
+  [GoatCounter](https://www.goatcounter.com/) hit, skipped with
+  `| bash -s -- --no-count`), or
 - download `openmediavault-qnap_<version>_all.deb` from the
   [latest release](https://github.com/nader-eloshaiker/omv-qnap-plugin/releases/latest),
   **System › Plugins › Upload**, **Install**, then **System › QNAP ›
