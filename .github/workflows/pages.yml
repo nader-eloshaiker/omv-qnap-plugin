@@ -4,7 +4,10 @@
 #   https://nader-eloshaiker.github.io/omv-qnap-plugin/install   install script
 #   https://nader-eloshaiker.github.io/omv-qnap-plugin/apt/      apt repository
 # CI starts it on main after publishing a release (a release made with
-# the workflow token does not trigger other workflows). See
+# the workflow token does not trigger other workflows) and passes its
+# run ID, so the packages come from that run's artifact. Otherwise they
+# are copied from the live site. Either way the release assets are not
+# downloaded, so their download counts only count people. See
 # docs/build-and-release.md.
 name: Pages
 
@@ -17,6 +20,11 @@ on:
       - 'etc/apt/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
+    inputs:
+      release_run:
+        description: CI run whose openmediavault-qnap-deb artifact holds the release packages
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -28,6 +36,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,6 +51,15 @@ jobs:
           source: ./docs
           destination: ./_site
 
+      - name: Packages from the release run
+        if: inputs.release_run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: openmediavault-qnap-deb
+          path: release
+          run-id: ${{ inputs.release_run }}
+          github-token: ${{ github.token }}
+
       - name: apt repository
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,8 +71,23 @@ jobs:
           # Jekyll ran in a container as root.
           sudo chown -R "$(id -u):$(id -g)" _site
           mkdir _site/apt
-          gh release download --repo "$GITHUB_REPOSITORY" \
-            --pattern '*.deb' --dir _site/apt
+          # The packages of the latest release, by name (metadata only).
+          wanted="$(gh release view --repo "$GITHUB_REPOSITORY" \
+            --json assets -q '.assets[].name | select(endswith(".deb"))' | sort)"
+          [ -n "$wanted" ] || { echo "The latest release has no packages." >&2; exit 1; }
+          live="https://nader-eloshaiker.github.io/omv-qnap-plugin/apt/"
+          if [ -d release ]; then
+            echo "Packages from the release run's artifact."
+            for deb in $wanted; do cp "release/$deb" _site/apt/; done
+          elif [ "$(curl -fsSL "${live}Packages" | sed -n 's|^Filename: \./||p' | sort)" = "$wanted" ]; then
+            echo "Packages copied from the live site."
+            for deb in $wanted; do curl -fsSL -o "_site/apt/$deb" "$live$deb"; done
+          else
+            # Only when the live site is behind and no run was given.
+            echo "The live site is behind; downloading the release." >&2
+            gh release download --repo "$GITHUB_REPOSITORY" \
+              --pattern '*.deb' --dir _site/apt
+          fi
           # The install script copies these into place before installing.
           cp usr/share/keyrings/omv-qnap.asc etc/apt/sources.list.d/omv-qnap.sources _site/apt/
           cd _site/apt

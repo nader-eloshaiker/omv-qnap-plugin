@@ -357,6 +357,8 @@ project website, and `bash` runs it. The script checks for OMV 8, adds
 the plugin's package repository, then installs and starts the drivers.
 Only if the driver recognises your QNAP model does it install the plugin
 and turn on fan control.
+It counts the new install with one anonymous hit (nothing about your
+NAS is sent); to skip that, end the command with `| bash -s -- --no-count`.
 This takes **a few minutes**, and the fans run at full speed for a moment
 while the drivers start. When it says **Done**, sign in to the OMV web
 page, reload it, and skip to [7.3 Check and adjust](#73-check-and-adjust).

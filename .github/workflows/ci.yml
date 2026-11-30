@@ -129,10 +129,10 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --notes-file dist/release-notes.md
 
-      # Rebuild the apt repository (and the website) from the new
-      # release. Deploy from main: a Pages deployment from the tag
+      # Rebuild the apt repository (and the website) from this run's
+      # packages, so the release assets aren't downloaded by CI. Deploy from main: a Pages deployment from the tag
       # reported success but never went live (8.0.11).
       - name: Update the apt repository
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f release_run="$GITHUB_RUN_ID"

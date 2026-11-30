@@ -146,9 +146,19 @@ publishes three things under <https://nader-eloshaiker.github.io/omv-qnap-plugin
   A stored `skiphwcheck=true` counts as the opt-in on reruns. (The Set up
   drivers button still falls back to `skip_hw_check=true` by itself; it
   runs only once the plugin is installed.) `--yes` is accepted and
-  ignored. CI runs `bash -n` and shellcheck on it;
+  ignored.
+
+  After a *new* install (the plugin wasn't installed before the run) it
+  sends one hit to GoatCounter, `omv-qnap-plugin.goatcounter.com/count?p=install&e=true`,
+  so the dashboard's `install` event counts installs. The User-Agent is
+  `openmediavault-qnap-install/<version> (OpenMediaVault <major>)`: it
+  needs a space and a slash and must not look like `Wget/`, or
+  GoatCounter's bot filter drops the hit. Reruns, updates, refusals and
+  `--no-count` send nothing; a failed hit never fails the install. The
+  script header, README, site and QTS guide say so. CI runs `bash -n`
+  and shellcheck on it;
 - `apt/`, a flat, signed apt repository with the `.deb` files of the
-  latest GitHub release (`gh release download`), built with
+  latest GitHub release, built with
   `apt-ftparchive` and signed (`InRelease`, `Release.gpg`) with the key in
   the `APT_SIGNING_KEY` Actions secret.
 
@@ -162,6 +172,16 @@ Pages runs on pushes to `main` that touch `docs/`, the key, the source
 file or the workflow, on demand (`gh workflow run pages.yml --ref main`),
 and after each release: a release made with the workflow token triggers
 no other workflow, so the release job starts it with `gh workflow run`.
+
+The workflow never downloads the release assets, so their download
+counts (the only install count for web uploads) only count people. After
+a release it takes the packages from the release run's
+`openmediavault-qnap-deb` artifact (the release job passes
+`-f release_run=<run id>`); on other runs it copies them from the live
+`apt/` when its file names match the latest release's assets. Only if
+the live site is behind and no run ID was given does it fall back to
+`gh release download`. Before this (8.0.11) each Pages run added one
+download to every asset.
 Always deploy from `main`: for 8.0.11 a deployment from the tag reported
 success but GitHub Pages kept serving the previous one.
 
