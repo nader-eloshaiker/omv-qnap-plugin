@@ -7,8 +7,9 @@
 # the workflow token does not trigger other workflows) and passes its
 # run ID, so the packages come from that run's artifact. Otherwise they
 # are copied from the live site. Either way the release assets are not
-# downloaded, so their download counts only count people. See
-# docs/build-and-release.md.
+# downloaded, so their download counts only count people, and they are
+# signed only if they match the SHA-256 GitHub recorded for the release
+# assets. See docs/build-and-release.md.
 name: Pages
 
 on:
@@ -36,6 +37,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # The apt signing key (APT_SIGNING_KEY) lives in this environment,
+    # which only the main branch may use: a workflow run on any other
+    # branch cannot read it.
+    environment: apt-signing
     permissions:
       contents: read
       actions: read
@@ -71,10 +76,17 @@ jobs:
           # Jekyll ran in a container as root.
           sudo chown -R "$(id -u):$(id -g)" _site
           mkdir _site/apt
-          # The packages of the latest release, by name (metadata only).
-          wanted="$(gh release view --repo "$GITHUB_REPOSITORY" \
-            --json assets -q '.assets[].name | select(endswith(".deb"))' | sort)"
+          # The packages of the latest release, by name, and the SHA-256
+          # GitHub recorded for each asset when it was uploaded (metadata
+          # only, so the download counts stay clean).
+          release="$(gh release view --repo "$GITHUB_REPOSITORY" --json assets)"
+          wanted="$(jq -r '.assets[].name | select(endswith(".deb"))' <<< "$release" | sort)"
           [ -n "$wanted" ] || { echo "The latest release has no packages." >&2; exit 1; }
+          jq -r '.assets[] | select(.name | endswith(".deb"))
+                 | "\(.digest | sub("^sha256:"; ""))  \(.name)"' <<< "$release" \
+            > "$RUNNER_TEMP/release.sha256"
+          grep -qvE '^[0-9a-f]{64}  ' "$RUNNER_TEMP/release.sha256" && {
+            echo "A release asset has no SHA-256 digest." >&2; exit 1; }
           live="https://nader-eloshaiker.github.io/omv-qnap-plugin/apt/"
           if [ -d release ]; then
             echo "Packages from the release run's artifact."
@@ -88,6 +100,10 @@ jobs:
             gh release download --repo "$GITHUB_REPOSITORY" \
               --pattern '*.deb' --dir _site/apt
           fi
+          # Sign only exactly what the release holds, whichever way the
+          # files came: a mistyped release_run (a pull request's build has
+          # the same file names) or a tampered copy fails here.
+          (cd _site/apt && sha256sum --check --strict "$RUNNER_TEMP/release.sha256")
           # The install script copies these into place before installing.
           cp usr/share/keyrings/omv-qnap.asc etc/apt/sources.list.d/omv-qnap.sources _site/apt/
           cd _site/apt

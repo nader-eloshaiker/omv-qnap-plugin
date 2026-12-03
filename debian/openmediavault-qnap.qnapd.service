@@ -17,6 +17,10 @@ ExecStart=/usr/sbin/qnapd run
 ExecStopPost=/usr/sbin/qnapd failsafe
 Restart=always
 RestartSec=10
+# A control loop stuck in smartctl or zpool (a failing disk) stops the
+# pings; systemd then kills qnapd and ExecStopPost runs the failsafe.
+WatchdogSec=300
+NotifyAccess=main
 RuntimeDirectory=qnapd
 # Keep locate.json (Locate requests) across restarts; a stale status.json
 # is ignored by its timestamp.

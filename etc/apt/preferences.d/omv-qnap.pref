@@ -1,0 +1,12 @@
+# openmediavault-qnap: its package repository (etc/apt/sources.list.d/
+# omv-qnap.sources) may only supply the plugin and its driver packages.
+# Everything else it could offer, at any version, is never installed, so a
+# compromised repository or signing key cannot replace Debian or
+# openmediavault packages.
+Package: openmediavault-qnap qnap8528-dkms qm2mod-dkms
+Pin: release o=openmediavault-qnap
+Pin-Priority: 500
+
+Package: *
+Pin: release o=openmediavault-qnap
+Pin-Priority: -1
