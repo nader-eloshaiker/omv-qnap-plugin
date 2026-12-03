@@ -1566,10 +1566,12 @@ def gpu_usage():
                 util, used, total = (float(f) for f in fields[:3])
             except ValueError:
                 continue
-            temp = fields[3] if len(fields) > 3 else ""
+            try:   # newer drivers report decimals: "43.85"
+                temp = float(fields[3])
+            except (IndexError, ValueError):   # "[N/A]" on some cards
+                temp = None
             gpus.append({"util": util, "used": used * 2 ** 20,
-                         "total": total * 2 ** 20,
-                         "temp": float(temp) if temp.isdigit() else None})
+                         "total": total * 2 ** 20, "temp": temp})
     for device in sorted(glob.glob(sysfs("class", "drm", "card[0-9]*",
                                          "device"))):
         util = read_int(os.path.join(device, "gpu_busy_percent"))
