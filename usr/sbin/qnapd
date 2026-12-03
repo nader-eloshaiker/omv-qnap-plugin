@@ -124,6 +124,22 @@ PRESETS = {
         "nvme": (40, 60), "pwm": (100, 255),
     },
 }
+# Models whose fan groups cool different parts, measured on the box:
+# {model: {pwmN: (label, sources the group follows)}}. Groups and models not
+# listed drive every pwmN together from every source. TS-877 (2026-12-03):
+# with fan7/8 slowed a 90 s full CPU load reached 69 C and kept rising,
+# with fan1/2 slowed it levelled at 58 C, so pwm7 are the CPU fans and pwm1
+# the system fans. Disks drive both until it is measured which group
+# cools the bays. Critical temperatures still drive every group to full.
+FAN_GROUPS = {
+    "TS-877": {"pwm7": ("CPU fans", ("cpu", "disk")),
+               "pwm1": ("System fans", ("system", "disk", "nvme"))},
+}
+# Added to the presets' system range (not to Custom) on models whose EC
+# system sensors idle warmer than on the TS-253D the presets were tuned on:
+# the TS-877's temp7 idles at 34-36 C, which on Normal (30-45) alone asked
+# for 55 %.
+SYSTEM_RANGE_OFFSET = {"TS-877": 5}
 # Above these temperatures the fans always run at full speed.
 # QM2 card slot sensors use the NVMe limits and curve.
 CRITICAL = {"cpu": 90, "system": 55, "disk": 55, "nvme": 75, "qm2": 75}
@@ -326,6 +342,14 @@ class Hardware:
         value = min(PWM_MAX, max(0, int(value)))
         for path in self.pwm_paths():
             write(path, value)
+
+    def fan_group(self, fan_name):
+        """The pwmN that drives a fanN: qnap8528 names each group's PWM
+        after its lowest fan (groups: fans 1-6, 7-8, 21-26, 31-36)."""
+        index = index_of(fan_name, "fan")
+        groups = [index_of(p, "pwm") for p in self.pwm_paths()]
+        below = [g for g in groups if g <= index]
+        return "pwm%d" % max(below) if below else None
 
     @staticmethod
     def _temps(hwmon, prefix):
@@ -1539,8 +1563,9 @@ def gauges(rows):
         if not isinstance(value, (int, float)):
             continue
         if row["type"] == "pwm":
-            key = "fanduty" if row["name"] == "pwm" else "qm2duty"
-            if values[key] is None:
+            key = "fanduty" if row["name"] == "pwm" else \
+                "qm2duty" if row["name"].endswith("-pwm") else None
+            if key and values[key] is None:
                 values[key] = value
         elif row["type"] == "temperature" and row["source"] in values:
             values[row["source"]] = max(value, values[row["source"]] or value)
@@ -1548,11 +1573,16 @@ def gauges(rows):
 
 
 def build_status(hw, rows, pwm, mode, reason, faults, running, cards=(),
-                 storage=None, slots=()):
-    """cards: [(Qm2Card, pwm or None)]; storage: (state, reasons)."""
+                 storage=None, slots=(), groups=()):
+    """cards: [(Qm2Card, pwm or None)]; storage: (state, reasons); groups:
+    [(label, pwm)] for models with FAN_GROUPS (pwm is then the highest)."""
     fan_rows = [fan_row("fan", f["name"], f["name"], f["rpm"])
                 for f in hw.fans()]
     pwm_rows = [pwm_row("pwm", "Fan duty", pwm)] if pwm is not None else []
+    for label, group_pwm in groups:
+        if group_pwm is not None:
+            pwm_rows.append(pwm_row(re.sub(r"\W+", "_", label.lower()),
+                                    label + " duty", group_pwm))
     for card, card_pwm in cards:
         fan_rows.append(fan_row("qm2", card.name + "-fan1",
                                 card.label + " fan", card.fan()["rpm"]))
@@ -1612,8 +1642,8 @@ class Daemon:
         self.disks = DiskTemps(settings.diskinterval) \
             if settings.use["disk"] or settings.leddisk else None
         self.disk_leds = None
+        model = identity().get("model")
         if settings.leddisk:
-            model = identity().get("model")
             self.disk_leds = DiskLeds(model in HW_ACTIVITY_BLINK_MODELS,
                                       model)
             if model not in HW_ACTIVITY_BLINK_MODELS:
@@ -1629,6 +1659,20 @@ class Daemon:
         self.storage_seen = None  # storage state at the last step
         self.led = StatusLed()
         self.chassis = Zone("chassis", MIN_PWM_CHASSIS)
+        # [(Zone, pwm path, sources)] when the model's fan groups follow
+        # different sources (FAN_GROUPS); otherwise one chassis zone.
+        self.groups = []
+        if model in FAN_GROUPS:
+            for path in self.hw.pwm_paths():
+                label, sources = FAN_GROUPS[model].get(
+                    os.path.basename(path),
+                    (os.path.basename(path), SOURCES))
+                self.groups.append((Zone(label, MIN_PWM_CHASSIS), path,
+                                    sources))
+        offset = SYSTEM_RANGE_OFFSET.get(model)
+        if offset and settings.fanmode in PRESETS:
+            low, high = settings.ranges["system"]
+            settings.ranges["system"] = (low + offset, high + offset)
         self.cards = {}
         self.cpu_history = collections.deque()
         self.zero_rpm = {}
@@ -1705,11 +1749,15 @@ class Daemon:
     def step(self, now=None):
         now = time.monotonic() if now is None else now
         readings, rows = collect(self.hw, self.settings, self.disks, now)
-        pwm, reason, faults = self.decide(
-            self.chassis, self.smooth_cpu(readings, now), readings)
-        faults += self.apply(self.chassis, pwm, reason, self.hw.set_pwm, now,
-                             self.hw.read_pwm())
-        faults += self.check_fans(self.hw.fans(), self.chassis.pwm)
+        smoothed = self.smooth_cpu(readings, now)
+        if self.groups:
+            pwm, reason, faults = self.step_groups(smoothed, readings, now)
+        else:
+            pwm, reason, faults = self.decide(self.chassis, smoothed,
+                                              readings)
+            faults += self.apply(self.chassis, pwm, reason, self.hw.set_pwm,
+                                 now, self.hw.read_pwm())
+            faults += self.check_fans(self.hw.fans(), self.chassis.pwm)
 
         cards = []
         for card, temps, card_rows in collect_cards(self.hw):
@@ -1747,9 +1795,35 @@ class Daemon:
                               self.settings.fanmode, reason, faults, True,
                               cards, storage,
                               self.disk_leds.snapshot() if self.disk_leds
-                              else ())
+                              else (),
+                              [(z.name, z.pwm) for z, _, _ in self.groups])
         write_status(status)
         return status
+
+    def step_groups(self, smoothed, raw, now):
+        """One zone per fan group, each from its own sources (FAN_GROUPS).
+        Critical temperatures are checked on every source, so any of them
+        still drives every group to full speed. Returns (highest pwm,
+        its reason, faults); the chassis zone records the highest."""
+        faults, results = [], []
+        fans = self.hw.fans()
+        for zone, path, sources in self.groups:
+            readings = {src: smoothed.get(src, []) for src in sources}
+            pwm, reason, zone_faults = self.decide(zone, readings, raw)
+            faults += ["%s: %s" % (zone.name, f) for f in zone_faults]
+            faults += self.apply(zone, pwm, reason,
+                                 lambda value, p=path: write(
+                                     p, min(PWM_MAX, max(0, int(value)))),
+                                 now, read_int(path))
+            group = os.path.basename(path)
+            faults += self.check_fans(
+                [f for f in fans if self.hw.fan_group(f["name"]) == group],
+                zone.pwm)
+            results.append((zone.pwm if zone.pwm is not None else pwm,
+                            reason))
+        pwm, reason = max(results, key=lambda r: r[0])
+        self.chassis.pwm = pwm
+        return pwm, reason, faults
 
     FAN_ALARM_SECONDS = 300  # QTS: 3 long beeps every 5 minutes
 

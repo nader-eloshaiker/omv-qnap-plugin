@@ -52,6 +52,9 @@ def label(kind, name):
         return 'QM2' if index == 0 else 'QM2 #{}'.format(index + 1)
     if name == 'pwm':
         return 'Chassis'
+    if name.endswith('_fans'):  # Fan groups (FAN_GROUPS): cpu_fans ...
+        return {'cpu_fans': 'CPU fans'}.get(
+            name, name.replace('_', ' ').capitalize())
     return 'Chassis {}'.format(name)
 
 

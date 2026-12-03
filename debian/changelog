@@ -13,6 +13,11 @@ openmediavault-qnap (8.0.12) stable; urgency=low
     controllers, so bay N is not the disk on SATA port N as on the
     TS-253D; bays 3-6 stayed dark. The 2.5" SSD bays and M.2 slots light
     up too, and System > QNAP > Disks lists every bay with its disk.
+  * TS-877: the CPU fans (fan 7/8) follow the processor and the disks,
+    the system fans (fan 1/2) the system sensors, disks and NVMe, each on
+    its own curve; a critical temperature still runs both at full speed.
+    The presets' system range starts 5 C higher on this model, whose
+    system sensors idle warmer. Status shows each group's duty.
 
  -- Nader Eloshaiker <1904325+nader-eloshaiker@users.noreply.github.com>  Thu, 03 Dec 2026 20:23:50 +1100
 

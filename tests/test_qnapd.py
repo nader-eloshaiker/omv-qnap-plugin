@@ -208,6 +208,56 @@ class TestDaemon(FakeSysfs):
         self.assertEqual(types, {"fan", "pwm", "temperature", "storage"})
         self.assertEqual(status["storage"], {"state": "ok", "reasons": []})
 
+    def ts877(self):
+        put(self.root, self.ec + "/pwm7", "128\n")
+        put(self.root, self.ec + "/fan7_input", "600\n")
+        put(self.root, "identity.json", json.dumps({"model": "TS-877"}))
+
+    def test_fan_groups_follow_their_own_sources(self):
+        self.ts877()
+        d = self.daemon(fanmode="normal")
+        cpu = "class/hwmon/hwmon1/temp1_input"
+        for i in range(10):
+            put(self.root, cpu, "75000")
+            status = d.step(now=i * 10)
+        # Sustained 75 C: the CPU fans (pwm7) go to 191 like the chassis
+        # would; the system fans (pwm1) see only EC temp6 at 31 C (temp1
+        # is the CPU on this model) and stay at the minimum.
+        self.assertEqual(int(get(self.root, self.ec + "/pwm7")), 191)
+        self.assertEqual(int(get(self.root, self.ec + "/pwm1")), 64)
+        self.assertEqual(status["pwm"], 191)
+        duty = {r["name"]: r["value"] for r in status["rows"]
+                if r["type"] == "pwm"}
+        self.assertEqual(duty, {"pwm": 75, "cpu_fans": 75,
+                                "system_fans": 25})
+        self.assertEqual(status["gauges"]["fanduty"], 75)
+
+    def test_fan_groups_critical_drives_every_group(self):
+        self.ts877()
+        d = self.daemon(fanmode="normal")
+        d.step(now=0)
+        put(self.root, self.ec + "/temp6_input", "60000")  # system critical
+        d.step(now=10)
+        self.assertEqual(int(get(self.root, self.ec + "/pwm1")), 255)
+        self.assertEqual(int(get(self.root, self.ec + "/pwm7")), 255)
+
+    def test_fan_groups_system_range_offset(self):
+        self.ts877()
+        d = self.daemon(fanmode="normal")
+        self.assertEqual(d.settings.ranges["system"], (35, 50))
+        put(self.root, self.ec + "/temp6_input", "36000")
+        d.step(now=0)
+        # (36-35)/(50-35) of 64..255 -> 77; the TS-253D range gave 140.
+        self.assertEqual(int(get(self.root, self.ec + "/pwm1")), 77)
+        custom = self.daemon(fanmode="custom", syslow=30, syshigh=45)
+        self.assertEqual(custom.settings.ranges["system"], (30, 45))
+
+    def test_fan_group_of_each_fan(self):
+        self.ts877()
+        hw = qnapd.Hardware()
+        self.assertEqual([hw.fan_group("fan%d" % n) for n in (1, 2, 7, 8)],
+                         ["pwm1", "pwm1", "pwm7", "pwm7"])
+
     def test_manual_mode(self):
         d = self.daemon(fanmode="manual", manualpwm=90)
         self.assertEqual(d.step(now=0)["pwm"], 90)
