@@ -1418,6 +1418,22 @@ class TestLcd(unittest.TestCase):
             self.assertEqual(lcd.metrics(), {"cpu": 50.0,
                                              "memory": (2 ** 30, 4 * 2 ** 30)})
 
+    def test_nvidia_smi_output(self):
+        # nvidia-open 620 on the TS-877's RTX 2000 Ada.
+        with unittest.mock.patch.object(qnapd.shutil, "which",
+                                        lambda name: "/usr/bin/" + name), \
+                unittest.mock.patch.object(
+                    qnapd, "command_output",
+                    lambda cmd: "0, 2, 16380, 43.85\n1, 5, 8192, [N/A]\n"), \
+                unittest.mock.patch.object(qnapd, "SYSFS", "/nonexistent"):
+            gpus = qnapd.gpu_usage()
+        self.assertEqual([(g["util"], round(g["total"] / 2 ** 30, 1),
+                           g["temp"]) for g in gpus],
+                         [(0.0, 16.0, 43.85), (1.0, 8.0, None)])
+        self.assertEqual(qnapd.lcd_pages(None, "gears", {"gpus": gpus[:1]},
+                                         ["gpu"])[1],
+                         ("gpu", ("GPU 0% 44C", "VRAM 0.0G/16.0G")))
+
     def test_settings(self):
         st = qnapd.Settings({"lcdtimeout": 0, "lcddisks": True,
                              "lcdfans": False, "lcdstart": "disks",
