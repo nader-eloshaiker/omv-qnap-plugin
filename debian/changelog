@@ -1,3 +1,13 @@
+openmediavault-qnap (8.0.12) stable; urgency=low
+
+  * Proxmox kernel: Set up drivers and the install script also install
+    gcc. proxmox-headers, unlike Debian's linux-headers, bring no
+    compiler, so on a fresh OMV with the Proxmox kernel the drivers
+    failed to build (dkms "bad exit status: 2"). The Drivers page now
+    offers Set up drivers when the compiler is missing.
+
+ -- Nader Eloshaiker <1904325+nader-eloshaiker@users.noreply.github.com>  Thu, 03 Dec 2026 20:23:50 +1100
+
 openmediavault-qnap (8.0.11) stable; urgency=low
 
   * qnap8528-dkms 1.28 (upstream 2026-11-12): one fan control per fan
