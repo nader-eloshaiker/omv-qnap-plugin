@@ -39,7 +39,10 @@ temperature still sends every group to full speed. Status shows "Fan
 duty" (the highest group) plus one duty row per group. On
 `SYSTEM_RANGE_OFFSET` models the presets' system range is shifted up
 (TS-877: +5 °C, as its EC system sensors idle at 34–36 °C); Custom ranges
-are used as entered.
+are used as entered. `EC_SENSOR_OFFSET` lists EC sensors that sit on a
+component rather than in the case air: they count that many degrees
+cooler for the system range and the system critical limit (TS-877
+`temp7`: 10 °C), while Status shows the real value.
 
 ## Algorithm (every `interval` s, default 10)
 
