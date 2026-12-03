@@ -1,3 +1,15 @@
+openmediavault-qnap (8.0.14) stable; urgency=low
+
+  * Front LCD (TS-877): shows the NAS name and status, temperatures, fan
+    speeds, each pool's state and the network address. Select (bottom
+    button) shows the next page, Enter (top) the previous one. The
+    backlight turns off after a time without a button press (60 seconds
+    by default); any press turns it on again. New settings on the Front
+    panel page, shown only on models with an LCD: lcd, lcdtimeout, with a
+    confdb migration.
+
+ -- Nader Eloshaiker <1904325+nader-eloshaiker@users.noreply.github.com>  Thu, 03 Dec 2026 23:29:20 +1100
+
 openmediavault-qnap (8.0.13) stable; urgency=low
 
   * Status page and dashboard grid: rows sorted by what they are (fan,

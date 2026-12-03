@@ -160,6 +160,16 @@
 			"maximum": 100,
 			"default": 10
 		},
+		"lcd": {
+			"type": "boolean",
+			"default": true
+		},
+		"lcdtimeout": {
+			"type": "integer",
+			"minimum": 10,
+			"maximum": 3600,
+			"default": 60
+		},
 		"beep": {
 			"type": "boolean",
 			"default": false

@@ -80,6 +80,43 @@ data:
               operator: truthy
               arg0:
                 prop: lednight
+      - type: hidden
+        name: haslcd
+        value: false
+        submitValue: false
+      - type: checkbox
+        name: lcd
+        label: _("Use the front LCD")
+        value: true
+        hint: _("Shows the NAS name and status, temperatures, fan speeds, pools and the network address. The bottom button (Select) shows the next page, the top button (Enter) the previous one.")
+        modifiers:
+          - type: visible
+            constraint:
+              operator: truthy
+              arg0:
+                prop: haslcd
+      - type: numberInput
+        name: lcdtimeout
+        label: _("Turn the LCD off after (seconds)")
+        value: 60
+        hint: _("Without a button press. Press either button to turn it back on.")
+        validators:
+          min: 10
+          max: 3600
+          patternType: integer
+          required: true
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
       - type: numberInput
         name: volumefull
         label: _("Turn the Status light red when a volume is this full (%)")

@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import re
+import select
 import shutil
 import sys
 import tempfile
@@ -264,6 +265,14 @@ class TestDaemon(FakeSysfs):
         put(self.root, "identity.json", json.dumps({"model": "TS-253D"}))
         readings, _ = qnapd.collect(qnapd.Hardware(), qnapd.Settings({}))
         self.assertIn(45.0, readings["system"])
+
+    def test_lcd_only_on_models_that_have_one(self):
+        self.ts877()
+        self.assertEqual(self.daemon().lcd.port, "/dev/ttyS1")
+        self.assertEqual(self.daemon(lcdtimeout=5).lcd.timeout, 10)
+        self.assertIsNone(self.daemon(lcd=False).lcd)
+        put(self.root, "identity.json", json.dumps({"model": "TS-253D"}))
+        self.assertIsNone(self.daemon().lcd)
 
     def test_fan_group_of_each_fan(self):
         self.ts877()
@@ -1196,6 +1205,122 @@ class TestHeaders(unittest.TestCase):
                           "linux-headers-amd64"])
         self.assertEqual(qnapd.header_packages("6.1.0-18-cloud-amd64")[1],
                          "linux-headers-cloud-amd64")
+
+
+class TestLcd(unittest.TestCase):
+    """The front LCD over a pseudo-terminal standing in for /dev/ttyS1."""
+
+    STATUS = {
+        "faults": [], "storage": {"state": "ok", "reasons": []},
+        "rows": [
+            {"type": "fan", "source": "fan", "name": "fan1",
+             "label": "fan1", "value": 1018},
+            {"type": "pwm", "source": "fan", "name": "pwm",
+             "label": "Fan duty", "value": 19},
+            {"type": "pwm", "source": "fan", "name": "cpu_fans",
+             "label": "CPU fans duty", "value": 19},
+            {"type": "pwm", "source": "fan", "name": "system_fans",
+             "label": "System fans duty", "value": 25},
+            {"type": "temperature", "source": "cpu", "name": "cpu",
+             "label": "Tctl", "value": 58.4},
+            {"type": "temperature", "source": "system", "name": "temp6",
+             "label": "EC temp6", "value": 36.0},
+            {"type": "temperature", "source": "disk", "name": "sda",
+             "label": "sda", "value": 33.0},
+            {"type": "temperature", "source": "disk", "name": "sdb",
+             "label": "sdb", "value": 38.0},
+        ]}
+
+    def setUp(self):
+        self.master, slave = os.openpty()
+        self.addCleanup(os.close, self.master)
+        self.addCleanup(os.close, slave)
+        self.lcd = qnapd.Lcd(os.ttyname(slave), timeout=60, host="gears")
+        self.lcd.ROW_GAP = 0
+        self.lcd.open()
+        self.addCleanup(lambda: self.lcd.fd is not None and
+                        os.close(self.lcd.fd))
+        self.lcd.extras = (0, [("tank", "Online, 12% used")],
+                           ("enp1s0", "192.0.2.10"))
+        self.lcd.EXTRAS_SECONDS = 1e9
+        self.lcd.status = self.STATUS
+        self.lcd.backlight(True)
+        self.sent()
+
+    def sent(self):
+        data = b""
+        while select.select([self.master], [], [], 0.05)[0]:
+            data += os.read(self.master, 4096)
+        return data
+
+    def rows(self, data):
+        """The text written to each row, in order."""
+        return [data[i + 4:i + 20].decode().rstrip()
+                for i in range(len(data))
+                if data[i:i + 2] == b"\x4d\x0c"]
+
+    def test_pages(self):
+        self.assertEqual(qnapd.lcd_pages(self.STATUS, "gears",
+                                         [("tank", "Online, 12% used")],
+                                         ("enp1s0", "192.0.2.10")),
+                         [("gears", "All OK"),
+                          ("CPU 58C Case 36C", "Disks 33-38C"),
+                          ("CPU fans 19%", "System fans 25%"),
+                          ("tank", "Online, 12% used"),
+                          ("enp1s0", "192.0.2.10")])
+        degraded = dict(self.STATUS, storage={
+            "state": "degraded", "reasons": ["tank degraded"]})
+        self.assertEqual(qnapd.lcd_pages(degraded, "gears")[0],
+                         ("gears", "tank degraded"))
+        self.assertEqual(qnapd.lcd_pages(None, "gears")[0],
+                         ("gears", "Starting"))
+        self.assertEqual(qnapd.lcd_text("caf\u00e9 " + "x" * 20),
+                         "caf? xxxxxxxxxxx")
+
+    def test_select_and_enter_page_through(self):
+        self.lcd.tick(0)
+        self.assertEqual(self.rows(self.sent()), ["gears", "All OK"])
+        self.lcd.tick(1, b"\x53\x05\x00\x02\x53\x05\x00\x00")  # Select
+        self.assertEqual(self.rows(self.sent()),
+                         ["CPU 58C Case 36C", "Disks 33-38C"])
+        # Enter, its bytes arriving one by one: back to the first page.
+        for t, b in ((2, b"\x53"), (2.1, b"\x05"), (2.2, b"\x00"),
+                     (2.3, b"\x01")):
+            self.lcd.tick(t, b)
+        self.assertEqual(self.rows(self.sent()), ["gears", "All OK"])
+        self.lcd.tick(3, b"\x53\x05\x00\x01")   # Enter wraps to the last
+        self.assertEqual(self.rows(self.sent()), ["enp1s0", "192.0.2.10"])
+
+    def test_backlight_off_after_timeout_and_press_wakes(self):
+        self.lcd.tick(0)
+        self.lcd.tick(1, b"\x53\x05\x00\x02")
+        self.sent()
+        self.lcd.tick(60.5)      # 60 s count from the last press (t=1)
+        self.assertEqual(self.sent(), b"")
+        self.lcd.tick(61.5)
+        self.assertEqual(self.sent(), b"\x4d\x5e\x00")
+        self.assertFalse(self.lcd.lit)
+        self.lcd.tick(70)
+        self.assertEqual(self.sent(), b"")          # stays off and quiet
+        self.lcd.tick(80, b"\x53\x05\x00\x02")   # wake: page 1, no step
+        data = self.sent()
+        self.assertTrue(data.startswith(b"\x4d\x5e\x01"))
+        self.assertEqual(self.rows(data), ["gears", "All OK"])
+
+    def test_only_changed_rows_are_rewritten(self):
+        self.lcd.tick(0)
+        self.sent()
+        self.lcd.tick(10)
+        self.assertEqual(self.sent(), b"")
+        self.lcd.status = dict(self.STATUS, faults=["fan7 not spinning"])
+        self.lcd.tick(20)
+        self.assertEqual(self.rows(self.sent()), ["fan7 not spinning"[:16]])
+
+    def test_finish_says_so_and_turns_off(self):
+        self.lcd.finish()
+        data = self.sent()
+        self.assertEqual(self.rows(data), ["gears", "Fan control off"])
+        self.assertTrue(data.endswith(b"\x4d\x5e\x00"))
 
 
 class TestPackaging(unittest.TestCase):

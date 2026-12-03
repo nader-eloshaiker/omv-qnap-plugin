@@ -119,6 +119,8 @@ class OMVRpcServiceQnap extends \OMV\Rpc\ServiceAbstract
 				"Not set up yet: click Set up drivers below.");
 		}
 		$result['leds'] = implode(", ", $info['leds'] ?? []);
+		// Shows the LCD settings only on models with a front LCD.
+		$result['haslcd'] = !empty($info['lcd']);
 		$result['rebootefiactive'] = !empty($info['reboot_efi']) ?
 			gettext("Yes") : gettext("No");
 		// Drives the Set up drivers button: clickable only when needed.

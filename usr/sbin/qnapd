@@ -45,6 +45,7 @@ import statistics
 import struct
 import subprocess
 import sys
+import termios
 import threading
 import time
 
@@ -268,6 +269,9 @@ class Settings:
         self.lednightbrightness = min(100, max(0, to_int(
             raw.get("lednightbrightness"), 10)))
         self.beep = to_bool(raw.get("beep", False))
+        self.lcd = to_bool(raw.get("lcd", True))
+        self.lcdtimeout = min(3600, max(10, to_int(raw.get("lcdtimeout"),
+                                                   60)))
         # Rendered by salt from the chosen Scheduled Tasks:
         # {"script": ..., "user": ...} or absent.
         self.usbcopy = self._task(raw.get("usbcopy"))
@@ -1437,6 +1441,265 @@ class Buttons:
 
 
 # --------------------------------------------------------------------------
+# Front LCD
+# --------------------------------------------------------------------------
+
+# Models with QNAP's front LCD module (ICP A125: 16x2 characters, serial
+# 1200 8N1, Enter and Select buttons) and the port it answers on, measured
+# on the box (TS-877, 2026-12-03; docs/hardware/ts-877.md). Only these
+# ports are opened: probing every serial port could disturb a UPS or a
+# console on another model.
+LCD_PORTS = {"TS-877": "/dev/ttyS1"}
+LCD_WIDTH = 16
+
+
+def lcd_text(text):
+    """What the panel can show: printable ASCII, cut or padded to 16."""
+    text = "".join(c if " " <= c <= "~" else "?" for c in str(text))
+    return text[:LCD_WIDTH].ljust(LCD_WIDTH)
+
+
+def network_address():
+    """(interface, IPv4 address) of the default route, or (None, None)."""
+    try:
+        routes = json.loads(command_output(
+            ["ip", "-j", "-4", "route", "show", "default"]) or "[]")
+        dev = routes[0].get("dev") if routes else None
+        if dev:
+            for entry in json.loads(command_output(
+                    ["ip", "-j", "-4", "addr", "show", "dev", dev]) or "[]"):
+                for addr in entry.get("addr_info", []):
+                    if addr.get("local"):
+                        return dev, addr["local"]
+            return dev, None
+    except (ValueError, AttributeError, TypeError):
+        pass
+    return None, None
+
+
+def pool_lines():
+    """[(name, state)] for ZFS pools (with how full) and md arrays."""
+    result = []
+    for line in command_output(["zpool", "list", "-H", "-o",
+                                "name,health,cap"]).splitlines():
+        fields = line.split("\t")
+        if len(fields) == 3:
+            result.append((fields[0], "%s, %s used" % (
+                fields[1].capitalize(), fields[2])))
+    for name, (degraded, rebuilding) in sorted(
+            md_arrays(read("/proc/mdstat") or "").items()):
+        result.append((name, "Rebuilding" if rebuilding else
+                       "Degraded" if degraded else "Online"))
+    return result
+
+
+def lcd_pages(status, host, pools=(), address=(None, None)):
+    """[(line 1, line 2)] for the LCD from a status dict (see
+    build_status): host and state, temperatures, fans, one page per pool,
+    the network address."""
+    rows = (status or {}).get("rows", [])
+    temps = collections.defaultdict(list)
+    for row in rows:
+        if row["type"] == "temperature" and \
+                isinstance(row["value"], (int, float)):
+            temps[row["source"]].append(row["value"])
+    storage = (status or {}).get("storage") or {}
+    faults = (status or {}).get("faults") or []
+    if not status:
+        state = "Starting"
+    elif faults:
+        state = faults[0]
+    elif storage.get("state") not in (None, "ok"):
+        state = (storage.get("reasons") or [storage["state"]])[0]
+    else:
+        state = "All OK"
+    pages = [(host, state)]
+
+    def hottest(source):
+        return "%dC" % round(max(temps[source])) if temps[source] else "-"
+    disks = temps["disk"] + temps["nvme"]
+    pages.append(("CPU %s Case %s" % (hottest("cpu"), hottest("system")),
+                  "Disks %d-%dC" % (round(min(disks)), round(max(disks)))
+                  if disks else "Disks -"))
+
+    duty = [(r["label"], r["value"]) for r in rows if r["type"] == "pwm"]
+    fans = ["%s %d%%" % (label[:-5] if label.endswith(" duty") else label,
+                         value)
+            for label, value in duty if label != "Fan duty"]
+    if not fans:
+        rpm = [r for r in rows if r["type"] == "fan"
+               and isinstance(r["value"], (int, float))]
+        fans = ["Fans %d%%" % v for label, v in duty][:1] + \
+            ["%s %d rpm" % (r["label"], r["value"]) for r in rpm[:1]]
+    for i in range(0, len(fans), 2):
+        pages.append(tuple(fans[i:i + 2]) + ("",) * (2 - len(fans[i:i + 2])))
+
+    pages += [tuple(p) for p in pools]
+    dev, ip = address
+    pages.append((dev or "Network", ip or "No address"))
+    return pages
+
+
+class Lcd:
+    """The front LCD: status pages, Select (bottom button) for the next
+    page and Enter (top) for the previous one. The backlight goes off after
+    `timeout` seconds without a press and goes back to the first page; any
+    press turns it on again without changing the page.
+
+    Protocol (ICP A125): host commands start with 4D, panel reports with
+    53; 4D FF reset (needed after QTS, which leaves text shifted), 4D 0D
+    clear, 4D 5E 00|01 backlight, 4D 0C row length text. Button reports
+    53 05 00 mask (1 Enter, 2 Select, 0 released) arrive unprompted, one
+    byte at a time at 1200 baud.
+    """
+
+    ENTER, SELECT = 1, 2
+    REFRESH_SECONDS = 5
+    EXTRAS_SECONDS = 30   # pools and address, re-read this often
+    ROW_GAP = 0.2         # the panel needs ~180 ms between rows
+    RESET_WAIT = 1.5
+
+    def __init__(self, port, timeout, host=None):
+        self.port = port
+        self.timeout = timeout
+        self.host = host or socket.gethostname().split(".")[0]
+        self.status = None   # set by the control loop every step
+        self.fd = None
+        self.lit = False
+        self.page = 0
+        self.shown = [None, None]
+        self.pending = b""
+        self.last_press = 0.0
+        self.last_draw = None
+        self.extras = (None, [], (None, None))
+        self.stop = threading.Event()
+        self.thread = None
+
+    def open(self):
+        fd = os.open(self.port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        attrs = termios.tcgetattr(fd)
+        attrs[0] = attrs[1] = attrs[3] = 0     # raw: no echo, no mapping
+        attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        attrs[4] = attrs[5] = termios.B1200
+        attrs[6][termios.VMIN] = 0
+        attrs[6][termios.VTIME] = 0
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
+        termios.tcflush(fd, termios.TCIOFLUSH)
+        self.fd = fd
+
+    def send(self, data):
+        os.write(self.fd, data)
+
+    def backlight(self, on):
+        self.send(b"\x4d\x5e" + (b"\x01" if on else b"\x00"))
+        self.lit = on
+
+    def draw(self, lines):
+        for row, text in enumerate(lines[:2]):
+            text = lcd_text(text)
+            if self.shown[row] != text:
+                self.send(b"\x4d\x0c" + bytes((row, LCD_WIDTH)) +
+                          text.encode("ascii"))
+                self.shown[row] = text
+                time.sleep(self.ROW_GAP)
+
+    def presses(self, data):
+        """Button masks in the reports received so far (kept across reads,
+        as a report's bytes arrive one by one)."""
+        self.pending += data
+        masks = []
+        while True:
+            i = self.pending.find(b"\x53\x05")
+            if i == -1:
+                self.pending = self.pending[-1:]   # may be the start of 53
+                return masks
+            if i + 3 >= len(self.pending):
+                self.pending = self.pending[i:]
+                return masks
+            masks.append(self.pending[i + 3])
+            self.pending = self.pending[i + 4:]
+
+    def pages(self, now):
+        when, pools, address = self.extras
+        if when is None or now - when >= self.EXTRAS_SECONDS:
+            pools, address = pool_lines(), network_address()
+            self.extras = (now, pools, address)
+        return lcd_pages(self.status, self.host, pools, address)
+
+    def tick(self, now, data=b""):
+        """Handle button reports in data, the idle timeout and refresh."""
+        for mask in self.presses(data):
+            if not mask:
+                continue   # released
+            self.last_press = now
+            if not self.lit:
+                self.backlight(True)
+            else:
+                count = len(self.pages(now))
+                self.page = (self.page + (1 if mask & self.SELECT else -1)) \
+                    % count
+            self.last_draw = None
+        if self.lit and now - self.last_press >= self.timeout:
+            self.backlight(False)
+            self.page = 0
+            return
+        if self.lit and (self.last_draw is None or
+                         now - self.last_draw >= self.REFRESH_SECONDS):
+            pages = self.pages(now)
+            self.page %= len(pages)
+            self.draw(pages[self.page])
+            self.last_draw = now
+
+    def start(self):
+        try:
+            self.open()
+            self.send(b"\x4d\xff")   # reset: clears what QTS left behind
+            time.sleep(self.RESET_WAIT)
+            termios.tcflush(self.fd, termios.TCIFLUSH)
+            self.send(b"\x4d\x0d")
+            self.backlight(True)
+        except (OSError, termios.error) as e:
+            log.warning("Front LCD on %s not available: %s", self.port, e)
+            return
+        self.last_press = time.monotonic()
+        log.info("Front LCD on %s, backlight off after %d s", self.port,
+                 self.timeout)
+
+        def loop():
+            while not self.stop.is_set():
+                try:
+                    ready = select.select([self.fd], [], [], 0.25)[0]
+                    data = os.read(self.fd, 64) if ready else b""
+                except BlockingIOError:
+                    data = b""
+                except OSError as e:
+                    log.warning("Front LCD failed: %s", e)
+                    return
+                try:
+                    self.tick(time.monotonic(), data)
+                except Exception:
+                    log.exception("Front LCD update failed")
+                    self.stop.wait(5)
+        self.thread = threading.Thread(target=loop, name="lcd", daemon=True)
+        self.thread.start()
+
+    def finish(self):
+        """On stop: say so, then backlight off (the panel keeps its text)."""
+        self.stop.set()
+        if self.thread:
+            self.thread.join(3)
+        if self.fd is None:
+            return
+        try:
+            self.draw((self.host, "Fan control off"))
+            self.backlight(False)
+        except OSError:
+            pass
+        os.close(self.fd)
+        self.fd = None
+
+
+# --------------------------------------------------------------------------
 # Fan curve
 # --------------------------------------------------------------------------
 
@@ -1687,6 +1950,8 @@ class Daemon:
                     (os.path.basename(path), SOURCES))
                 self.groups.append((Zone(label, MIN_PWM_CHASSIS), path,
                                     sources))
+        self.lcd = Lcd(LCD_PORTS[model], settings.lcdtimeout) \
+            if settings.lcd and model in LCD_PORTS else None
         offset = SYSTEM_RANGE_OFFSET.get(model)
         if offset and settings.fanmode in PRESETS:
             low, high = settings.ranges["system"]
@@ -1816,6 +2081,8 @@ class Daemon:
                               else (),
                               [(z.name, z.pwm) for z, _, _ in self.groups])
         write_status(status)
+        if self.lcd:
+            self.lcd.status = status
         return status
 
     def step_groups(self, smoothed, raw, now):
@@ -1892,6 +2159,8 @@ class Daemon:
         if self.disk_leds:
             self.disk_leds.start()
         self.buttons.start()
+        if self.lcd:
+            self.lcd.start()
         if (uptime() or 1e9) < 300:  # booting, not a restart on Apply
             self.beeper.beep("startup")
         while not self.stop.is_set():
@@ -1910,6 +2179,8 @@ class Daemon:
                 if left <= 0 or self.stop.wait(min(left, WATCHDOG_PING)):
                     break
         log.info("Stopping")
+        if self.lcd:
+            self.lcd.finish()
         self.buttons.finish()
         if self.disk_leds:
             self.disk_leds.finish()
@@ -2374,6 +2645,7 @@ def cmd_info(args):
         "leds": sorted(os.path.basename(p)[len(DRIVER) + 2:] for p in
                        glob.glob(sysfs("class", "leds", DRIVER + "::*"))),
         "qm2_loaded": os.path.isdir(sysfs("module", "qm2mod")),
+        "lcd": LCD_PORTS.get(identity().get("model")),
         "kernel": os.uname().release,
         "headers": build_ready(os.uname().release),
         "header_packages": header_packages(os.uname().release),
