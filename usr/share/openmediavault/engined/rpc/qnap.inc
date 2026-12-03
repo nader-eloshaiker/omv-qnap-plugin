@@ -360,8 +360,12 @@ class OMVRpcServiceQnap extends \OMV\Rpc\ServiceAbstract
 						preg_replace('/\D/', "", $name));
 				} else if ($name === "pwm") {
 					$row['label'] = gettext("Fan power");
-				} else {
+				} else if (substr($name, -4) === "-pwm") {
 					$row['label'] = gettext("QM2 power");
+				} else {
+					// Fan groups (TS-877): "CPU fans duty" -> "CPU fans".
+					$row['label'] = preg_replace('/ duty$/', "",
+						$row['label'] ?? $name);
 				}
 				break;
 			case "storage":
@@ -371,6 +375,12 @@ class OMVRpcServiceQnap extends \OMV\Rpc\ServiceAbstract
 				break;
 			}
 		}
+		unset($row);
+		// By what it is, then by name in natural order (Bay 2 before Bay 10).
+		usort($rows, function($a, $b) {
+			return strcmp($a['kind'], $b['kind']) ?:
+				strnatcasecmp($a['label'] ?? "", $b['label'] ?? "");
+		});
 		return $rows;
 	}
 
