@@ -20,7 +20,7 @@ Defaults live only in `usr/share/openmediavault/datamodels/conf.service.qnap.jso
 | Page | Fields | RPC setter |
 |-|-|-|
 | Fan control | `enable`, `interval`, `fanmode`, `manualpwm`, `minpwm`, `maxpwm`, `hysteresis`, `use{cpu,system,disk,nvme,qm2}`, `{cpu,sys,disk,nvme}{low,high}`, `diskinterval` | `setFanSettings` |
-| Front panel | `ledstatus`, `leddisk`, `ledbrightness`, `volumefull` (8.0.2), `lednight`, `lednightstart`, `lednightend`, `lednightbrightness` (8.0.3), `lcd`, `lcdtimeout` (8.0.14; shown only when `getHardwareSettings` returns `haslcd`) | `setFrontPanelSettings` |
+| Front panel | `ledstatus`, `leddisk`, `ledbrightness`, `volumefull` (8.0.2), `lednight`, `lednightstart`, `lednightend`, `lednightbrightness` (8.0.3), `lcd`, `lcdtimeout` (8.0.14; 0 = never off since 8.0.15), `lcdschedule`, `lcdon`, `lcdoff`, `lcdstart`, `lcdcycle`, `lcdtemps`, `lcdfans`, `lcdcpu`, `lcdgpu`, `lcdpools`, `lcdnetwork`, `lcddisks`, `lcdclock`, `lcduptime`, `lcdsystem` (8.0.15); the LCD fields show only when `getHardwareSettings` returns `haslcd` | `setFrontPanelSettings` |
 | Buttons | `beep`, `usbcopytask`, `resettask` (8.0.4; task = a Scheduled Task uuid or empty) | `setButtonSettings` |
 | Power | `powerrecovery`, `eupmode`, `rebootefi` | `setPowerSettings` |
 | Drivers | `loadmodule`, `skiphwcheck`, `loadqm2` | `setDriverSettings` |

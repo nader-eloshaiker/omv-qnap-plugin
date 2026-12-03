@@ -14,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import unittest.mock
 
@@ -1212,6 +1213,10 @@ class TestLcd(unittest.TestCase):
 
     STATUS = {
         "faults": [], "storage": {"state": "ok", "reasons": []},
+        "slots": [{"label": "Bay 1", "device": "sdb"},
+                  {"label": "Bay 2", "device": "sda"},
+                  {"label": "SSD bay 1", "device": "sdc"},
+                  {"label": "M.2 slot 1", "device": ""}],
         "rows": [
             {"type": "fan", "source": "fan", "name": "fan1",
              "label": "fan1", "value": 1018},
@@ -1229,23 +1234,36 @@ class TestLcd(unittest.TestCase):
              "label": "sda", "value": 33.0},
             {"type": "temperature", "source": "disk", "name": "sdb",
              "label": "sdb", "value": 38.0},
+            {"type": "temperature", "source": "disk", "name": "sdc",
+             "label": "sdc", "value": 30.0},
         ]}
+    EXTRAS = {"pools": [("tank", "Online, 12% used")],
+              "address": ("enp1s0", "192.0.2.10"), "uptime": 270000,
+              "load": "0.52 0.61 0.70", "omv": "8.8.2", "plugin": "8.0.15",
+              "cpu": 12.4, "memory": (9.6 * 2 ** 30, 62.8 * 2 ** 30),
+              "gpus": [{"util": 34, "used": 1.2 * 2 ** 30,
+                        "total": 8 * 2 ** 30, "temp": 52.0}]}
 
     def setUp(self):
         self.master, slave = os.openpty()
         self.addCleanup(os.close, self.master)
         self.addCleanup(os.close, slave)
-        self.lcd = qnapd.Lcd(os.ttyname(slave), timeout=60, host="gears")
-        self.lcd.ROW_GAP = 0
-        self.lcd.open()
-        self.addCleanup(lambda: self.lcd.fd is not None and
-                        os.close(self.lcd.fd))
-        self.lcd.extras = (0, [("tank", "Online, 12% used")],
-                           ("enp1s0", "192.0.2.10"))
-        self.lcd.EXTRAS_SECONDS = 1e9
-        self.lcd.status = self.STATUS
-        self.lcd.backlight(True)
+        self.port = os.ttyname(slave)
+        self.lcd = self.make()
+
+    def make(self, **kw):
+        lcd = qnapd.Lcd(self.port, kw.pop("timeout", 60), host="gears", **kw)
+        lcd.ROW_GAP = 0
+        lcd.open()
+        self.addCleanup(lambda: lcd.fd is not None and os.close(lcd.fd))
+        lcd.extras = (0, {"pools": self.EXTRAS["pools"],
+                          "address": self.EXTRAS["address"]})
+        lcd.EXTRAS_SECONDS = 1e9
+        lcd.metrics = lambda: {}
+        lcd.status = self.STATUS
+        lcd.backlight(True)
         self.sent()
+        return lcd
 
     def sent(self):
         data = b""
@@ -1259,30 +1277,49 @@ class TestLcd(unittest.TestCase):
                 for i in range(len(data))
                 if data[i:i + 2] == b"\x4d\x0c"]
 
-    def test_pages(self):
-        self.assertEqual(qnapd.lcd_pages(self.STATUS, "gears",
-                                         [("tank", "Online, 12% used")],
-                                         ("enp1s0", "192.0.2.10")),
-                         [("gears", "All OK"),
-                          ("CPU 58C Case 36C", "Disks 33-38C"),
-                          ("CPU fans 19%", "System fans 25%"),
-                          ("tank", "Online, 12% used"),
-                          ("enp1s0", "192.0.2.10")])
+    def test_default_pages(self):
+        self.assertEqual(
+            qnapd.lcd_pages(self.STATUS, "gears", self.EXTRAS),
+            [("status", ("gears", "All OK")),
+             ("temps", ("CPU 58C Case 36C", "Disks 30-38C")),
+             ("fans", ("CPU fans 19%", "System fans 25%")),
+             ("cpu", ("CPU 12%", "RAM 9.6G/62.8G")),
+             ("gpu", ("GPU 34% 52C", "VRAM 1.2G/8.0G")),
+             ("pools", ("tank", "Online, 12% used")),
+             ("network", ("enp1s0", "192.0.2.10"))])
         degraded = dict(self.STATUS, storage={
             "state": "degraded", "reasons": ["tank degraded"]})
-        self.assertEqual(qnapd.lcd_pages(degraded, "gears")[0],
+        self.assertEqual(qnapd.lcd_pages(degraded, "gears")[0][1],
                          ("gears", "tank degraded"))
-        self.assertEqual(qnapd.lcd_pages(None, "gears")[0],
+        self.assertEqual(qnapd.lcd_pages(None, "gears")[0][1],
                          ("gears", "Starting"))
         self.assertEqual(qnapd.lcd_text("caf\u00e9 " + "x" * 20),
                          "caf? xxxxxxxxxxx")
+
+    def test_optional_pages(self):
+        now = time.mktime((2026, 12, 3, 23, 55, 0, 0, 0, -1))
+        pages = qnapd.lcd_pages(self.STATUS, "gears", self.EXTRAS,
+                                ["disks", "clock", "uptime", "system"], now)
+        # Bays in slot order, packed into 16-character lines.
+        self.assertEqual(pages[1:], [
+            ("disks", ("B1 38 B2 33", "S1 30")),
+            ("clock", ("Thu 03 Dec 2026", "23:55")),
+            ("uptime", ("Up 3d 3h", "Load 0.52 0.61 0.70")),
+            ("system", ("OMV 8.8.2", "QNAP plugin 8.0.15"))])
+        # No GPU, no CPU figures: those pages are left out.
+        self.assertEqual(qnapd.lcd_pages(self.STATUS, "gears", {},
+                                         ["cpu", "gpu"]),
+                         [("status", ("gears", "All OK"))])
+        self.assertEqual(qnapd.pack_lines(["B1 38", "B2 33", "B3 34",
+                                           "B4 35"]),
+                         ["B1 38 B2 33", "B3 34 B4 35"])
 
     def test_select_and_enter_page_through(self):
         self.lcd.tick(0)
         self.assertEqual(self.rows(self.sent()), ["gears", "All OK"])
         self.lcd.tick(1, b"\x53\x05\x00\x02\x53\x05\x00\x00")  # Select
         self.assertEqual(self.rows(self.sent()),
-                         ["CPU 58C Case 36C", "Disks 33-38C"])
+                         ["CPU 58C Case 36C", "Disks 30-38C"])
         # Enter, its bytes arriving one by one: back to the first page.
         for t, b in ((2, b"\x53"), (2.1, b"\x05"), (2.2, b"\x00"),
                      (2.3, b"\x01")):
@@ -1291,21 +1328,74 @@ class TestLcd(unittest.TestCase):
         self.lcd.tick(3, b"\x53\x05\x00\x01")   # Enter wraps to the last
         self.assertEqual(self.rows(self.sent()), ["enp1s0", "192.0.2.10"])
 
-    def test_backlight_off_after_timeout_and_press_wakes(self):
-        self.lcd.tick(0)
-        self.lcd.tick(1, b"\x53\x05\x00\x02")
+    def test_backlight_off_after_timeout_and_press_wakes_on_start_page(self):
+        lcd = self.make(pages=["temps", "network"], start="network")
+        lcd.tick(0)
+        self.assertEqual(self.rows(self.sent()), ["enp1s0", "192.0.2.10"])
+        lcd.tick(1, b"\x53\x05\x00\x02")       # to the status page
         self.sent()
-        self.lcd.tick(60.5)      # 60 s count from the last press (t=1)
+        lcd.tick(60.5)      # 60 s count from the last press (t=1)
         self.assertEqual(self.sent(), b"")
-        self.lcd.tick(61.5)
+        lcd.tick(61.5)
         self.assertEqual(self.sent(), b"\x4d\x5e\x00")
-        self.assertFalse(self.lcd.lit)
-        self.lcd.tick(70)
+        self.assertFalse(lcd.lit)
+        lcd.tick(70)
         self.assertEqual(self.sent(), b"")          # stays off and quiet
-        self.lcd.tick(80, b"\x53\x05\x00\x02")   # wake: page 1, no step
+        lcd.tick(80, b"\x53\x05\x00\x02")   # wake: start page, no step
         data = self.sent()
         self.assertTrue(data.startswith(b"\x4d\x5e\x01"))
-        self.assertEqual(self.rows(data), ["gears", "All OK"])
+        self.assertEqual(self.rows(data), ["enp1s0", "192.0.2.10"])
+
+    def test_never_off_except_outside_its_hours(self):
+        night = [False]
+        lcd = self.make(timeout=0, dark=lambda: night[0])
+        lcd.tick(0)
+        lcd.tick(10000)
+        self.assertTrue(lcd.lit)
+        night[0] = True
+        lcd.tick(10001)
+        self.assertFalse(lcd.lit)                    # night: off
+        lcd.tick(10002, b"\x53\x05\x00\x01")       # a press wakes it
+        self.assertTrue(lcd.lit)
+        lcd.tick(10002 + 61)
+        self.assertFalse(lcd.lit)                    # for a minute
+        night[0] = False
+        lcd.tick(20000)
+        self.assertTrue(lcd.lit)                     # morning: on again
+
+    def test_schedule(self):
+        st = qnapd.Settings({"lcdschedule": True, "lcdon": "07:00",
+                             "lcdoff": "23:00"})
+        self.assertFalse(qnapd.lcd_dark(st, 7 * 60))
+        self.assertFalse(qnapd.lcd_dark(st, 22 * 60 + 59))
+        self.assertTrue(qnapd.lcd_dark(st, 23 * 60))
+        self.assertTrue(qnapd.lcd_dark(st, 3 * 60))
+        st = qnapd.Settings({"lcdschedule": True, "lcdon": "18:00",
+                             "lcdoff": "02:00"})   # over midnight
+        self.assertFalse(qnapd.lcd_dark(st, 60))
+        self.assertTrue(qnapd.lcd_dark(st, 12 * 60))
+        self.assertFalse(qnapd.lcd_dark(qnapd.Settings({}), 3 * 60))
+
+    def test_dark_hours_shorten_a_long_timeout(self):
+        dark = [True]
+        lcd = self.make(timeout=600, dark=lambda: dark[0])
+        lcd.tick(0, b"\x53\x05\x00\x01")
+        lcd.tick(59)
+        self.assertTrue(lcd.lit)
+        lcd.tick(61)
+        self.assertFalse(lcd.lit)
+
+    def test_cycle(self):
+        lcd = self.make(cycle=10, pages=["temps"])
+        lcd.tick(0)
+        self.sent()
+        lcd.tick(9)
+        self.assertEqual(self.rows(self.sent()), [])
+        lcd.tick(10)
+        self.assertEqual(self.rows(self.sent()),
+                         ["CPU 58C Case 36C", "Disks 30-38C"])
+        lcd.tick(20)
+        self.assertEqual(self.rows(self.sent()), ["gears", "All OK"])
 
     def test_only_changed_rows_are_rewritten(self):
         self.lcd.tick(0)
@@ -1315,6 +1405,29 @@ class TestLcd(unittest.TestCase):
         self.lcd.status = dict(self.STATUS, faults=["fan7 not spinning"])
         self.lcd.tick(20)
         self.assertEqual(self.rows(self.sent()), ["fan7 not spinning"[:16]])
+
+    def test_cpu_usage_between_refreshes(self):
+        lcd = self.make(pages=["cpu"])
+        del lcd.metrics
+        samples = iter([(800, 1000), (850, 1100)])
+        with unittest.mock.patch.object(qnapd, "cpu_times",
+                                        lambda: next(samples)), \
+                unittest.mock.patch.object(qnapd, "memory_usage",
+                                           lambda: (2 ** 30, 4 * 2 ** 30)):
+            self.assertNotIn("cpu", lcd.metrics())
+            self.assertEqual(lcd.metrics(), {"cpu": 50.0,
+                                             "memory": (2 ** 30, 4 * 2 ** 30)})
+
+    def test_settings(self):
+        st = qnapd.Settings({"lcdtimeout": 0, "lcddisks": True,
+                             "lcdfans": False, "lcdstart": "disks",
+                             "lcdcycle": 1})
+        self.assertEqual(st.lcdtimeout, 0)
+        self.assertIn("disks", st.lcdpages)
+        self.assertNotIn("fans", st.lcdpages)
+        self.assertEqual((st.lcdstart, st.lcdcycle), ("disks", 3))
+        st = qnapd.Settings({"lcdstart": "fans", "lcdfans": False})
+        self.assertEqual(st.lcdstart, "status")   # its page is off
 
     def test_finish_says_so_and_turns_off(self):
         self.lcd.finish()

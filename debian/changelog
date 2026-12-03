@@ -1,3 +1,20 @@
+openmediavault-qnap (8.0.15) stable; urgency=low
+
+  * Front LCD: choose which pages it shows (temperatures, fan speeds,
+    processor and memory use, graphics card use and memory, storage
+    pools, network address, disk temperatures by bay, date and time,
+    uptime and load, versions), the page it shows when it turns back on,
+    and whether it changes page by itself.
+  * Front LCD: "Turn the LCD off" is a list (30 seconds to 30 minutes, or
+    Never, to keep it on).
+  * Front LCD: optional on hours (for example 07:00 to 23:00). Outside
+    them it stays dark; a button press lights it for a minute.
+  * New pages read CPU use from /proc/stat, memory from /proc/meminfo,
+    NVIDIA cards through nvidia-smi and AMD cards from amdgpu's sysfs.
+  * confdb migration for the new LCD settings.
+
+ -- Nader Eloshaiker <1904325+nader-eloshaiker@users.noreply.github.com>  Thu, 03 Dec 2026 23:51:51 +1100
+
 openmediavault-qnap (8.0.14) stable; urgency=low
 
   * Front LCD (TS-877): shows the NAS name and status, temperatures, fan
