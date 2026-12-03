@@ -9,6 +9,7 @@ Code: `FanCurve`, `Zone`, `Daemon.decide/apply/step`, `failsafe()` in
 | Zone | Fans | Inputs | Floor |
 |-|-|-|-|
 | chassis | every qnap8528 `pwmN` group | CPU, EC system temps, HDD (S.M.A.R.T.), NVMe | `MIN_PWM_CHASSIS` = 40 |
+| one per fan group, on `FAN_GROUPS` models (TS-877) instead of chassis | TS-877: `pwm7` CPU fans, `pwm1` system fans | CPU fans: CPU, disks; system fans: EC system temps, disks, NVMe | `MIN_PWM_CHASSIS` |
 | one per QM2 card | the card's `pwm1` | its slot sensors + NVMe SSDs behind its PCIe switch | `MIN_PWM_QM2` = 64 |
 
 - CPU: coretemp `Package id 0` (or k10temp `Tctl/Tdie`), **median over 60 s**
@@ -31,6 +32,14 @@ Code: `FanCurve`, `Zone`, `Daemon.decide/apply/step`, `failsafe()` in
 - NVMe: each `nvme` hwmon `temp1` (Composite). The chassis zone sees every
   NVMe; a QM2 zone sees only the ones under its switch (by sysfs path).
 - QM2 slot sensors use the NVMe range and critical limit.
+
+On `FAN_GROUPS` models each group runs the algorithm below on its own
+sources, but the critical check sees every source, so any critical
+temperature still sends every group to full speed. Status shows "Fan
+duty" (the highest group) plus one duty row per group. On
+`SYSTEM_RANGE_OFFSET` models the presets' system range is shifted up
+(TS-877: +5 °C, as its EC system sensors idle at 34–36 °C); Custom ranges
+are used as entered.
 
 ## Algorithm (every `interval` s, default 10)
 
