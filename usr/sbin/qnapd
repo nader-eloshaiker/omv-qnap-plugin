@@ -140,6 +140,13 @@ FAN_GROUPS = {
 # the TS-877's temp7 idles at 34-36 C, which on Normal (30-45) alone asked
 # for 55 %.
 SYSTEM_RANGE_OFFSET = {"TS-877": 5}
+# EC system sensors that sit on a component rather than in the case air,
+# per model: {name: degrees subtracted before the reading meets the system
+# range and the system critical limit}. The Status page shows the real
+# value. TS-877 temp7 (2026-12-03): 34-36 C idle but 44-45 C under a long
+# disk copy with the other case sensors at 33-34 C and the system fans at
+# 75 %, so more air barely moved it while it ran the system fans up.
+EC_SENSOR_OFFSET = {"TS-877": {"temp7": 10}}
 # Above these temperatures the fans always run at full speed.
 # QM2 card slot sensors use the NVMe limits and curve.
 CRITICAL = {"cpu": 90, "system": 55, "disk": 55, "nvme": 75, "qm2": 75}
@@ -1520,7 +1527,10 @@ def collect(hw, settings, disks=None, now=None):
         "nvme": hw.nvme_temps(),
         "disk": disks.get(now) if disks else [],
     }
-    readings = {src: [t for _, _, t in values]
+    offsets = EC_SENSOR_OFFSET.get(hw.model(), {}) if sensors["system"] \
+        else {}
+    readings = {src: [t - (offsets.get(name, 0) if src == "system" else 0)
+                      for name, _, t in values]
                 for src, values in sensors.items()}
     rows = [temp_row(src, name, label, t)
             for src in SOURCES for name, label, t in sensors[src]]
