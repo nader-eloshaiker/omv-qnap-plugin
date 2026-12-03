@@ -252,6 +252,19 @@ class TestDaemon(FakeSysfs):
         custom = self.daemon(fanmode="custom", syslow=30, syshigh=45)
         self.assertEqual(custom.settings.ranges["system"], (30, 45))
 
+    def test_component_sensor_counts_cooler(self):
+        self.ts877()
+        put(self.root, self.ec + "/temp7_input", "45000")
+        readings, rows = qnapd.collect(qnapd.Hardware(), qnapd.Settings({}))
+        # temp7 counts as 35 C for the curve and the critical limit ...
+        self.assertEqual(sorted(readings["system"]), [31.0, 35.0])
+        # ... and shows its real value.
+        self.assertIn(45.0, [r["value"] for r in rows
+                             if r["name"] == "temp7"])
+        put(self.root, "identity.json", json.dumps({"model": "TS-253D"}))
+        readings, _ = qnapd.collect(qnapd.Hardware(), qnapd.Settings({}))
+        self.assertIn(45.0, readings["system"])
+
     def test_fan_group_of_each_fan(self):
         self.ts877()
         hw = qnapd.Hardware()
