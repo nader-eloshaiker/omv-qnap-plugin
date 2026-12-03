@@ -82,6 +82,7 @@ Custom mode uses the datamodel fields (`cpulow`…`nvmehigh`, `minpwm`,
 | Crash / kill / failure | 255 | 255 | blinking red |
 | Exception in a loop iteration | 255 for that cycle | 255 | — |
 | `qnapd failsafe` by hand | 255 | 255 | — |
+| Control loop hung (e.g. `smartctl` stuck on a failing disk) | 255 after `WatchdogSec` (300 s): systemd kills qnapd, ExecStopPost runs the failsafe | 255 | blinking red |
 | `useqm2` off | — | handed to the card at start, never written | — |
 
 The unit has **no start limit** (`StartLimitIntervalSec=0`): every Apply

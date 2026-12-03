@@ -164,7 +164,12 @@ publishes three things under <https://nader-eloshaiker.github.io/omv-qnap-plugin
 
 The plugin installs `etc/apt/sources.list.d/omv-qnap.sources` (a
 conffile) and the public key `usr/share/keyrings/omv-qnap.asc`, so every
-install, by script or by upload, gets updates in Update Management. OMV's
+install, by script or by upload, gets updates in Update Management. It
+also installs `etc/apt/preferences.d/omv-qnap.pref`, which pins the
+repository (Release `Origin: openmediavault-qnap`) to the plugin and its
+two driver packages (priority 500) and every other package to -1: a
+compromised repository or key cannot replace Debian or OMV packages
+(checked with a fake repository offering `bash 99.0`). OMV's
 apt salt state only removes files it names itself, so the source file
 survives `omv-salt deploy run apt`. Don't name it `openmediavault-*`.
 
@@ -180,7 +185,13 @@ a release it takes the packages from the release run's
 `-f release_run=<run id>`); on other runs it copies them from the live
 `apt/` when its file names match the latest release's assets. Only if
 the live site is behind and no run ID was given does it fall back to
-`gh release download`. Before this (8.0.11) each Pages run added one
+`gh release download`. Whichever way the files came, they are signed
+only if they match the SHA-256 GitHub recorded for each release asset
+(`digest` in `gh release view --json assets`): a pull request's build
+has the same file names, so a mistyped `release_run` would otherwise get
+it signed. The signing key (`APT_SIGNING_KEY`) is a secret of the
+`apt-signing` environment, which only `main` may use; the build job
+runs in it. Before this (8.0.11) each Pages run added one
 download to every asset.
 Always deploy from `main`: for 8.0.11 a deployment from the tag reported
 success but GitHub Pages kept serving the previous one.

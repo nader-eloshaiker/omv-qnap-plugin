@@ -5,9 +5,13 @@
 <meta name="theme-color" content="#173b63">
 {% if site.goatcounter %}
 <!-- Visitor counts by GoatCounter: no cookies and no personal data, so no
-     consent banner is needed. The site code is set in _config.yml. -->
+     consent banner is needed. The site code is set in _config.yml. The
+     script is served from this site (GoatCounter v2.7.0
+     public/count.v5.js, ISC licence), not from gc.zgo.at, so no third
+     party can change the scripts on these pages, which show a command
+     people run as root. -->
 <script data-goatcounter="https://{{ site.goatcounter }}.goatcounter.com/count"
-        async src="https://gc.zgo.at/count.js"></script>
+        async src="{{ '/assets/js/goatcounter-count.v5.js' | relative_url }}"></script>
 {% endif %}
 {% if page.noindex %}<meta name="robots" content="noindex, follow">{% endif %}
 {% if page.url == "/" %}{% include software-jsonld.html %}{% endif %}

@@ -12,6 +12,19 @@ openmediavault-qnap (8.0.13) stable; urgency=low
     air, counts 10 C cooler for the system fans and the system limit. It
     reached 45 C during long disk copies while the case air stayed at
     33-34 C, and kept the system fans at 75 % without cooling it.
+  * Security fixes from a review:
+    - A control loop hung on a failing disk (smartctl or zpool that
+      never returns) left the fans at their last speed. qnapd now pings
+      a systemd watchdog (WatchdogSec=300); if it stops, systemd kills
+      it and the failsafe runs the fans at full speed.
+    - The failsafe sets full speed before reading the settings, so a
+      damaged settings file cannot stop it.
+    - The model and the QM2 slot order are read only from the drivers'
+      own kernel log lines: a USB device whose name imitated them could
+      change the bay activity blink or swap the QM2 slot LEDs.
+    - The plugin's package repository may only supply the plugin and
+      its driver packages (/etc/apt/preferences.d/omv-qnap.pref), so it
+      can never replace Debian or openmediavault packages.
 
  -- Nader Eloshaiker <1904325+nader-eloshaiker@users.noreply.github.com>  Thu, 03 Dec 2026 22:41:01 +1100
 

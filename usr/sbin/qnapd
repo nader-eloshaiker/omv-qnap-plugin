@@ -68,6 +68,10 @@ DRIVERS_DIR = os.environ.get("QNAPD_DRIVERS_DIR",
 # not export it in sysfs. dmesg first; the journal if the ring buffer wrapped.
 KERNEL_LOG_COMMANDS = (["dmesg"],
                        ["journalctl", "-k", "-b", "--no-pager", "-o", "cat"])
+# Driver messages are matched only at the start of a log line (after
+# dmesg's timestamp): the kernel also logs USB descriptor strings, so a
+# device named "qnap8528 ... device model is X" must not count.
+KERNEL_LOG_LINE = r"^(?:\[[^\]\n]*\] *)?"
 
 DRIVER = "qnap8528"
 PWM_MAX = 255
@@ -93,6 +97,9 @@ MIN_PWM_QM2 = 64
 # bursts do not spin the fan up while sustained load (more than half the
 # window) still does. The critical check uses raw values.
 CPU_SMOOTH_SECONDS = 60
+# Seconds between systemd watchdog pings while waiting for the next step
+# (the unit's WatchdogSec is far longer than a step ever takes).
+WATCHDOG_PING = 30
 # EC temperatures outside this range are treated as junk.
 PLAUSIBLE_TEMP = (5.0, 110.0)
 # Unpopulated EC sensors can also read a plausible constant: on a TS-877,
@@ -764,8 +771,9 @@ def qm2_swapped(card):
                                  timeout=10).stdout
         except (OSError, subprocess.SubprocessError):
             continue
-        found = re.findall(r"qm2_identify_card: Card: \S+ serial=%s .*"
-                           r"swap=(\d)" % re.escape(serial), out)
+        found = re.findall(KERNEL_LOG_LINE + r"qm2mod @ qm2_identify_card: "
+                           r"Card: \S+ serial=%s .*swap=(\d)"
+                           % re.escape(serial), out, re.M)
         if found:
             return found[-1] == "1"
     return False
@@ -1892,7 +1900,15 @@ class Daemon:
             except Exception:  # Never leave the fan at a low speed.
                 log.exception("Control loop failed, fans to full speed")
                 failsafe(qm2=self.settings.use["qm2"])
-            self.stop.wait(self.settings.interval)
+            # The unit's WatchdogSec: if a step ever hangs (smartctl or
+            # zpool stuck on a failing disk), systemd kills the daemon and
+            # ExecStopPost drives the fans to full speed.
+            deadline = time.monotonic() + self.settings.interval
+            while True:
+                sd_notify("WATCHDOG=1")
+                left = deadline - time.monotonic()
+                if left <= 0 or self.stop.wait(min(left, WATCHDOG_PING)):
+                    break
         log.info("Stopping")
         self.buttons.finish()
         if self.disk_leds:
@@ -1909,14 +1925,14 @@ def failsafe(service_result=None, qm2=None):
     speed after a failure or when run by hand. With useqm2 off the plugin
     never touches them.
     """
-    if qm2 is None:
-        qm2 = load_settings_or_default().use["qm2"]
-    clean = service_result == "success"
     hw = Hardware()
-    try:
+    try:  # First, before anything that could fail: full speed.
         hw.set_pwm(PWM_MAX)
     except OSError as e:
         log.error("Failsafe could not set PWM: %s", e)
+    if qm2 is None:
+        qm2 = load_settings_or_default().use["qm2"]
+    clean = service_result == "success"
     for card in hw.qm2_cards() if qm2 else []:
         try:
             if clean:
@@ -1950,8 +1966,23 @@ def failsafe(service_result=None, qm2=None):
 def load_settings_or_default():
     try:
         return Settings.load()
-    except (OSError, ValueError):
+    except Exception:  # Anything wrong with the file: use the defaults.
         return Settings()
+
+
+def sd_notify(state):
+    """Send a state ("WATCHDOG=1") to systemd, if it is listening."""
+    address = os.environ.get("NOTIFY_SOCKET")
+    if not address:
+        return
+    if address.startswith("@"):
+        address = "\0" + address[1:]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.connect(address)
+            sock.sendall(state.encode())
+    except OSError:
+        pass
 
 
 def cmd_run(args):
@@ -2037,7 +2068,8 @@ def detected_model():
                                  timeout=10).stdout
         except (OSError, subprocess.SubprocessError):
             continue
-        found = re.findall(r"qnap8528.*device model is (\S+)", out)
+        found = re.findall(KERNEL_LOG_LINE + r"qnap8528 @ \w+: "
+                           r".*device model is (\S+)", out, re.M)
         if found:
             return found[-1]
     return None

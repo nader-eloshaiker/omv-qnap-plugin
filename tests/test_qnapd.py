@@ -344,6 +344,27 @@ class TestDaemon(FakeSysfs):
         self.assertEqual(get(self.root, self.ec + "/pwm1"), "255")
         self.assertEqual(get(self.root, self.led + "/trigger"), "timer")
 
+    def test_failsafe_with_a_broken_config_file(self):
+        # A config that is valid JSON but not an object made Settings()
+        # raise before the fans were set; now they go to full speed first.
+        put(self.root, "qnapd.json", "[1, 2]")
+        self.addCleanup(setattr, qnapd, "CONFIG_FILE", qnapd.CONFIG_FILE)
+        qnapd.CONFIG_FILE = os.path.join(self.root, "qnapd.json")
+        qnapd.failsafe("exit-code")
+        self.assertEqual(get(self.root, self.ec + "/pwm1"), "255")
+
+    def test_watchdog_ping(self):
+        import socket as socketlib
+        path = os.path.join(self.root, "notify")
+        sock = socketlib.socket(socketlib.AF_UNIX, socketlib.SOCK_DGRAM)
+        sock.bind(path)
+        self.addCleanup(sock.close)
+        with unittest.mock.patch.dict(os.environ, {"NOTIFY_SOCKET": path}):
+            qnapd.sd_notify("WATCHDOG=1")
+        self.assertEqual(sock.recv(64), b"WATCHDOG=1")
+        with unittest.mock.patch.dict(os.environ, {}, clear=True):
+            qnapd.sd_notify("WATCHDOG=1")  # no systemd: nothing happens
+
     def test_run_without_driver(self):
         os.remove(os.path.join(self.root, self.ec, "name"))
         self.assertEqual(self.daemon().run(), 1)
@@ -1310,6 +1331,20 @@ class TestInfo(FakeSysfs):
                                         lambda name: "/usr/bin/" + name):
             self.assertTrue(qnapd.build_ready(release))
         self.assertFalse(qnapd.build_ready("6.17.13-22-pve"))
+
+    def test_model_only_from_the_drivers_own_log_lines(self):
+        # The kernel logs USB descriptor strings verbatim.
+        put(self.root, "kmsg",
+            "[ 7.6] qnap8528 @ qnap8528_find_config: Model BP code match "
+            "found, device model is TS-877\n"
+            "[ 90.1] usb 1-1: Product: qnap8528 @ x: device model is "
+            "TS-253D\n")
+        qnapd.KERNEL_LOG_COMMANDS = (["cat", os.path.join(self.root,
+                                                          "kmsg")],)
+        self.assertEqual(qnapd.detected_model(), "TS-877")
+        put(self.root, "kmsg", "[ 90.1] usb 1-1: Product: qnap8528 @ x: "
+            "device model is TS-253D\n")
+        self.assertIsNone(qnapd.detected_model())
 
     def test_identity_cached_for_the_boot(self):
         vpd = "devices/platform/qnap8528/vpd/"
