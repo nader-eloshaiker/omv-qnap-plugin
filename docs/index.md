@@ -3,7 +3,8 @@ title: QNAP fan control, LEDs and buttons for OpenMediaVault
 description: >-
   Replace QNAP QTS with OpenMediaVault and keep your hardware working. A free,
   open source OMV plugin for QNAP NAS fan control (no more loud fans), status
-  and disk LEDs, buttons, temperature graphs and alerts. Verified on the TS-253D.
+  and disk LEDs, buttons, the front LCD, temperature graphs and alerts. Verified
+  on the TS-253D and TS-877.
 image: /images/banner.png
 ---
 
@@ -47,6 +48,10 @@ the way it did under QTS. No command line needed.
   pool fails, using OMV's own notifications.
 - ✅ **QM2 expansion cards.** The card's fan follows its NVMe temperatures,
   and its slot lights work.
+- ✅ **The front LCD** on models that have one (TS-877): name and status,
+  temperatures, fans, CPU, memory and GPU use, pools and the IP address.
+  You pick the pages and when it turns off, and the two buttons page
+  through it.
 - ✅ **Power settings**: what to do after a power cut, EuP mode, and a fix
   for QNAP boxes that hang on reboot under Linux.
 
@@ -111,12 +116,13 @@ Updates arrive in **System › Update Management** like any other update.
 
 ### Will it work on my QNAP model?
 
-It is fully tested on the **TS-253D** (with a QM2-2P-244A-A1 card). The
+It is fully tested on the **TS-253D** (with a QM2-2P-244A-A1 card) and
+the **TS-877**, which has two fan groups, ten bays and a front LCD. The
 plugin is built on the open source
 [qnap8528](https://github.com/0xGiddi/qnap8528) driver, which supports
 well over a hundred Intel and AMD based QNAP models, for example the
-TS-251D, TS-451D, TS-453D, TS-464, TS-473A, TS-673A, TS-873A, TS-877 and
-many TVS models. The plugin finds your hardware on its own, so these
+TS-251D, TS-451D, TS-453D, TS-464, TS-473A, TS-673A, TS-873A and many
+TVS models. The plugin finds your hardware on its own, so these
 should work, but they have not been tested with the plugin yet.
 [Tested models](hardware/models.md) lists what has been checked.
 

@@ -102,8 +102,11 @@ The story behind it, for QNAP owners thinking about leaving QTS:
   them.
 - Hysteresis, CPU spike smoothing, critical-temperature override,
   fan-failure detection and PWM read-back checks.
-- Fail safe: if the daemon stops or crashes, the chassis fans go to full
-  speed.
+- Fail safe: if the daemon stops, crashes or hangs (a systemd watchdog
+  catches a stuck disk check), the chassis fans go to full speed.
+- Models with more than one fan group get a curve per group. On the
+  TS-877 the CPU fans follow the processor and the system fans follow
+  the case sensors, with the disks driving both.
 - QM2 expansion cards: each card's fan follows its own M.2 slot and NVMe
   temperatures, or can be left to the card.
 - Idle disks are left alone so they can spin down
@@ -116,11 +119,21 @@ The story behind it, for QNAP owners thinking about leaving QTS:
   green/red alternating while a pool resilvers or an array rebuilds. A
   scrub doesn't change it.
 - Disk bay and QM2 slot LEDs: present, activity and error (S.M.A.R.T.,
-  faulted ZFS or md member).
+  faulted ZFS or md member). On the TS-877 that includes the 2.5" SSD
+  bays and the M.2 slots.
 - Locate: blink a bay's or QM2 slot's LED red for 10 minutes from the
   Disks page.
 - Front panel brightness with an optional night schedule.
 - USB LED feedback for USB Copy.
+
+**Front LCD** (TS-877)
+- Pages for the name and status, temperatures, fan speeds, CPU and
+  memory use, GPU use (NVIDIA or AMD), each pool, the IP address, disk
+  temperatures by bay, date and time, uptime and versions. Pick which
+  ones to show and which one it starts on.
+- Select and Enter page through them. It turns off after a set time
+  (30 seconds to 30 minutes, or never), can stay dark outside set hours,
+  and can change page by itself.
 
 **Buttons and sounds**
 - USB Copy runs a chosen OMV Scheduled Task; Reset held 3 seconds runs
@@ -175,8 +188,8 @@ blurred.
 
 ## Requirements
 
-- OpenMediaVault 8 (Debian 13), tested on a TS-253D. OMV 7 is not
-  supported (it would need a separate 7.x release line).
+- OpenMediaVault 8 (Debian 13), tested on a TS-253D and a TS-877. OMV 7
+  is not supported (it would need a separate 7.x release line).
 - Headers for the running kernel, so DKMS can build the drivers. The
   plugin's Drivers page shows whether they are installed and installs them
   with one click (also for future kernel updates).
