@@ -91,14 +91,20 @@ def probe(port, wake, buttons):
         if found and buttons:
             print("%s: press Enter / Select for %d s" % (port, buttons))
             end = time.time() + buttons
+            # At 1200 baud the bytes of a report arrive one by one, so keep
+            # what has not formed a whole 4-byte report yet.
+            pending = b""
             while time.time() < end:
-                reply = read_for(fd, 0.5)
-                i = reply.find(b"\x53\x05")
-                while i != -1 and i + 3 < len(reply):
-                    mask = reply[i + 3]
+                pending += read_for(fd, 0.5)
+                i = pending.find(b"\x53\x05")
+                while i != -1 and i + 3 < len(pending):
+                    mask = pending[i + 3]
                     print("  buttons: %s" % (", ".join(n for b, n in ((1, "ENTER"), (2, "SELECT"))
                                                        if mask & b) or "released"))
-                    i = reply.find(b"\x53\x05", i + 4)
+                    pending = pending[i + 4:]
+                    i = pending.find(b"\x53\x05")
+                if i == -1:
+                    pending = pending[-1:]  # a trailing 53 may start a report
     finally:
         termios.tcsetattr(fd, termios.TCSANOW, old)
         os.close(fd)
