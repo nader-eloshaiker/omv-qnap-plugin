@@ -1918,9 +1918,9 @@ class Lcd:
             log.warning("Front LCD on %s not available: %s", self.port, e)
             return
         self.last_press = time.monotonic()
-        log.info("Front LCD on %s, backlight off %s, pages: %s", self.port,
-                 "after %d s" % self.timeout if self.timeout
-                 else "never", ", ".join(
+        log.info("Front LCD on %s, backlight %s, pages: %s", self.port,
+                 "off after %d s" % self.timeout if self.timeout
+                 else "stays on", ", ".join(
                      ["status"] + (self.pages_on if self.pages_on is not None
                                    else [p for p, d in LCD_PAGES if d])))
 
