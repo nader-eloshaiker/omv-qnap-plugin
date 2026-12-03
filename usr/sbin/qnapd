@@ -95,6 +95,16 @@ MIN_PWM_QM2 = 64
 CPU_SMOOTH_SECONDS = 60
 # EC temperatures outside this range are treated as junk.
 PLAUSIBLE_TEMP = (5.0, 110.0)
+# Unpopulated EC sensors can also read a plausible constant: on a TS-877,
+# temp8 and temp19-temp39 all read 17 C. A value shared by this many EC
+# channels is a placeholder, not a measurement.
+PLACEHOLDER_CHANNELS = 5
+# Models whose EC sensors 0-1 (temp1, temp2: qnap8528's "CPU" unit) carry
+# the CPU temperature, measured on the box: the TS-877's temp1 follows the
+# Ryzen's Tctl within a degree. The CPU is already a source of its own
+# (k10temp), with its own range; counted as a system temperature it ran
+# the fans at full speed at idle. On the TS-253D temp1 is a chassis sensor.
+EC_CPU_TEMP_MODELS = ("TS-877",)
 
 SOURCES = ("cpu", "system", "disk", "nvme")
 
@@ -330,13 +340,22 @@ class Hardware:
                            label, value / 1000.0))
         return result
 
+    def model(self):
+        """The model qnap8528 matched (cached per boot by identity())."""
+        if not hasattr(self, "_model"):
+            self._model = identity().get("model")
+        return self._model
+
     def system_temps(self):
         if not self.ec:
             return []
         lo, hi = PLAUSIBLE_TEMP
-        return [(name, "EC " + name, t)
-                for name, _, t in self._temps(self.ec, "temp")
-                if lo <= t <= hi]
+        temps = [t for t in self._temps(self.ec, "temp") if lo <= t[2] <= hi]
+        if self.model() in EC_CPU_TEMP_MODELS:
+            temps = [t for t in temps if t[0] not in ("temp1", "temp2")]
+        shared = collections.Counter(t[2] for t in temps)
+        return [(name, "EC " + name, t) for name, _, t in temps
+                if shared[t] < PLACEHOLDER_CHANNELS]
 
     def cpu_temps(self):
         for driver in ("coretemp", "k10temp", "zenpower"):

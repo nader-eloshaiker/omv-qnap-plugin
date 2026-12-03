@@ -13,7 +13,11 @@ Code: `FanCurve`, `Zone`, `Daemon.decide/apply/step`, `failsafe()` in
 
 - CPU: coretemp `Package id 0` (or k10temp `Tctl/Tdie`), **median over 60 s**
   (`CPU_SMOOTH_SECONDS`) for the curve; the raw value for the critical check.
-- System: every qnap8528 `tempN_input` within 5–110 °C (junk filtered).
+- System: every qnap8528 `tempN_input` within 5–110 °C (junk filtered),
+  except placeholders (a value shared by 5 or more channels: the TS-877's
+  unpopulated channels all read 17 °C) and, on `EC_CPU_TEMP_MODELS`
+  (TS-877), `temp1`/`temp2`, which carry the CPU temperature there: on the
+  system range an idle Ryzen ran the fans at full speed.
 - Disk: `smartctl -n standby -A -H -j` per non-removable `sdX`, every
   `diskinterval` s (default 60); standby disks are skipped. An awake disk
   whose read/write counters have not moved since its last query keeps its
