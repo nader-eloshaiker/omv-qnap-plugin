@@ -5,6 +5,9 @@ openmediavault-qnap (8.0.13) stable; urgency=low
     (Bay 2 before Bay 10).
   * TS-877: the CPU fans and System fans duty rows were labelled
     "QM2 power" on the Status page.
+  * Fan page: the Fan mode list showed '_("Quiet (slower fans' and
+    '_("Performance (cooler': a comma inside the label split it in the
+    page definition.
 
  -- Nader Eloshaiker <1904325+nader-eloshaiker@users.noreply.github.com>  Thu, 03 Dec 2026 22:41:01 +1100
 

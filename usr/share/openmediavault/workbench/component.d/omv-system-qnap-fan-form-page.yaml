@@ -25,11 +25,17 @@ data:
         value: normal
         store:
           data:
-            - ["quiet", _("Quiet (slower fans, runs a little warmer)")]
-            - ["normal", _("Normal (recommended)")]
-            - ["performance", _("Performance (cooler, louder)")]
-            - ["custom", _("Custom (set your own temperatures)")]
-            - ["manual", _("Fixed speed")]
+            # Block lists: in [a, b] a comma inside a label splits it.
+            - - quiet
+              - _("Quiet (slower fans, runs a little warmer)")
+            - - normal
+              - _("Normal (recommended)")
+            - - performance
+              - _("Performance (cooler, louder)")
+            - - custom
+              - _("Custom (set your own temperatures)")
+            - - manual
+              - _("Fixed speed")
         hint: _("Whatever the mode, the fans always go to full speed if something gets dangerously hot.")
       - type: numberInput
         name: manualspeed
