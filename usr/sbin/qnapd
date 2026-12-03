@@ -775,6 +775,37 @@ def qm2_slot_disks(card, swapped=False):
 # M.2 LEDs blink in hardware). Bays there show present/error only.
 HW_ACTIVITY_BLINK_MODELS = ("TS-253D",)
 
+# Bay LED -> the disk's SATA port, for models where bay N is not simply
+# ataN. ataN numbers depend on the order controllers are probed, so a port
+# is named by the PCI root port its controller hangs off (fixed by the
+# board) and its port_no on that controller (/sys/class/ata_port/ataN).
+# TS-877: from QTS's own bay table (hal_app --pd_enum) matched by serial
+# on the box, 2026-12-03. HDD bays 1-4 are on two ASMedia 106x controllers
+# and bays 5-6 on the AMD chipset, each pair in reverse port order; the
+# 2.5" SSD bays on a third ASMedia; the M.2 SATA slots on the chipset.
+BAY_PORTS = {
+    "TS-877": {
+        "hdd1": ("0000:00:03.4", 2), "hdd2": ("0000:00:03.4", 1),
+        "hdd3": ("0000:00:01.1", 2), "hdd4": ("0000:00:01.1", 1),
+        "hdd5": ("0000:00:01.3", 2), "hdd6": ("0000:00:01.3", 1),
+        "ssd1": ("0000:00:03.3", 2), "ssd2": ("0000:00:03.3", 1),
+        "m2ssd1": ("0000:00:01.3", 5), "m2ssd2": ("0000:00:01.3", 6),
+    },
+}
+BAY_LED_KINDS = (("hdd", "bay%d", "Bay %d"), ("ssd", "ssd%d", "SSD bay %d"),
+                 ("m2ssd", "m2ssd%d", "M.2 slot %d"))
+
+
+def bay_slot(led_name):
+    """(order, slot id, label) for a qnap8528 bay LED name, e.g. hdd3 ->
+    bay3 "Bay 3", ssd1 -> ssd1 "SSD bay 1", m2ssd2 -> m2ssd2 "M.2 slot 2"."""
+    for order, (kind, slot_id, label) in enumerate(BAY_LED_KINDS):
+        m = re.fullmatch(kind + r"(\d+)", led_name)
+        if m:
+            n = int(m.group(1))
+            return (order, n), slot_id % n, label % n
+    return None
+
 
 class DiskLeds:
     """Disk LEDs, QTS style: green when a disk is present, blinking green
@@ -798,9 +829,10 @@ class DiskLeds:
     # Inside qnap8528's hardware blink window for disk LEDs (80-140 ms).
     BLINK_MS = 100
 
-    def __init__(self, bay_activity=False):
+    def __init__(self, bay_activity=False, model=None):
         # Blink bays on I/O; only for HW_ACTIVITY_BLINK_MODELS (see there).
         self.bay_activity = bay_activity
+        self.bay_ports = BAY_PORTS.get(model)
         self.slots = []
         self.errors = set()
         self.counters = {}
@@ -816,11 +848,23 @@ class DiskLeds:
         """[(kind, leds, disk, id)]; kind "bay" has (led,), "qm2" (green,
         red); id is "bayN" or "<card>-slotN" (used by locate)."""
         slots = []
-        for led in sorted(glob.glob(sysfs("class", "leds", DRIVER + "::hdd*")),
-                          key=lambda p: index_of(p, DRIVER + "::hdd")):
-            port = index_of(led, DRIVER + "::hdd")
-            slots.append(("bay", (led,), self.disk_on_port(port),
-                          "bay%d" % port))
+        if self.bay_ports:
+            disks = self.disks_by_port()
+            bays = []
+            for name, port in self.bay_ports.items():
+                led = sysfs("class", "leds", DRIVER + "::" + name)
+                if os.path.isdir(led):
+                    order, slot_id, _ = bay_slot(name)
+                    bays.append((order, ("bay", (led,), disks.get(port),
+                                         slot_id)))
+            slots += [slot for _, slot in sorted(bays)]
+        else:
+            for led in sorted(
+                    glob.glob(sysfs("class", "leds", DRIVER + "::hdd*")),
+                    key=lambda p: index_of(p, DRIVER + "::hdd")):
+                port = index_of(led, DRIVER + "::hdd")
+                slots.append(("bay", (led,), self.disk_on_port(port),
+                              "bay%d" % port))
         for card in Hardware.qm2_cards():
             if card.name not in self.swapped:
                 self.swapped[card.name] = qm2_swapped(card)
@@ -842,6 +886,23 @@ class DiskLeds:
             if marker in os.path.realpath(block):
                 return os.path.basename(block)
         return None
+
+    @staticmethod
+    def disks_by_port():
+        """{(PCI root port, port_no): sdX} for SATA disks (see BAY_PORTS)."""
+        result = {}
+        for block in sorted(glob.glob(sysfs("block", "sd*"))):
+            parts = os.path.realpath(block).split(os.sep)
+            ata = next((p for p in parts if re.fullmatch(r"ata\d+", p)), None)
+            domain = next((i for i, p in enumerate(parts)
+                           if re.fullmatch(r"pci[0-9a-f]{4}:[0-9a-f]{2}", p)),
+                          None)
+            if ata is None or domain is None or domain + 1 >= len(parts):
+                continue
+            port_no = read_int(sysfs("class", "ata_port", ata, "port_no"))
+            if port_no is not None:
+                result[(parts[domain + 1], port_no)] = os.path.basename(block)
+        return result
 
     def update(self, errors):
         """Called from the control loop: rediscover slots (hot swap) and set
@@ -942,12 +1003,15 @@ class DiskLeds:
         locating = self.locating()
         result = []
         for kind, leds, dev, slot in list(self.slots):
-            n = slot.rsplit("slot", 1)[-1] if kind == "qm2" else slot[3:]
+            n = slot.rsplit("slot", 1)[-1]
             card = slot.split("-slot")[0] if kind == "qm2" else None
+            if kind == "bay":
+                led_name = os.path.basename(leds[0]).split("::")[-1]
+                label = (bay_slot(led_name) or (None, None, slot))[2]
             sectors = read(sysfs("block", dev, "size")) if dev else None
             result.append({
                 "id": slot,
-                "label": ("Bay %s" % n) if kind == "bay" else
+                "label": label if kind == "bay" else
                          ("%s slot %s" % (card, n)),
                 "device": dev or "",
                 "model": (read(sysfs("block", dev, "device", "model")) or
@@ -1550,7 +1614,8 @@ class Daemon:
         self.disk_leds = None
         if settings.leddisk:
             model = identity().get("model")
-            self.disk_leds = DiskLeds(model in HW_ACTIVITY_BLINK_MODELS)
+            self.disk_leds = DiskLeds(model in HW_ACTIVITY_BLINK_MODELS,
+                                      model)
             if model not in HW_ACTIVITY_BLINK_MODELS:
                 log.info("Bay activity blink off: not verified to blink in "
                          "hardware on %s", model or "this model")

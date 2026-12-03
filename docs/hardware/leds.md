@@ -54,7 +54,10 @@ the Status page and dashboard widget as a `Storage` row.
 
 - **Bay N = the disk on SATA port N** (`/sys/block/sdX` real path contains
   `/ataN/`), so it survives `sdX` renaming and hot swap (rediscovered every
-  control cycle).
+  control cycle). Models in `BAY_PORTS` (TS-877) instead map each LED
+  (`hddN`, `ssdN`, `m2ssdN`) to a controller's PCI root port and the
+  port's `port_no` (`/sys/class/ata_port/ataN/port_no`); see
+  [ts-877.md](ts-877.md).
 - **QM2 slot N = the Nth downstream port of the card's PCIe switch that holds
   an NVMe SSD or nothing** (ports with a NIC are skipped), in PCI order;
   swapped when qm2mod logged `swap=1` for that card (generic QM2-2P cards).
