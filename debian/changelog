@@ -8,6 +8,10 @@ openmediavault-qnap (8.0.13) stable; urgency=low
   * Fan page: the Fan mode list showed '_("Quiet (slower fans' and
     '_("Performance (cooler': a comma inside the label split it in the
     page definition.
+  * TS-877: EC temp7, which sits on a component rather than in the case
+    air, counts 10 C cooler for the system fans and the system limit. It
+    reached 45 C during long disk copies while the case air stayed at
+    33-34 C, and kept the system fans at 75 % without cooling it.
 
  -- Nader Eloshaiker <1904325+nader-eloshaiker@users.noreply.github.com>  Thu, 03 Dec 2026 22:41:01 +1100
 
