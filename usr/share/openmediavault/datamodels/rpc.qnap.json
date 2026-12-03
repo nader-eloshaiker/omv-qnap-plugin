@@ -44,7 +44,22 @@
 				"lednightend": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "required": true },
 				"lednightbrightness": { "type": "integer", "minimum": 0, "maximum": 100, "required": true },
 				"lcd": { "type": "boolean", "required": true },
-				"lcdtimeout": { "type": "integer", "minimum": 10, "maximum": 3600, "required": true }
+				"lcdtimeout": { "type": "integer", "minimum": 0, "maximum": 3600, "required": true },
+				"lcdstart": { "type": "string", "enum": ["status", "temps", "fans", "cpu", "gpu", "pools", "network", "disks", "clock", "uptime", "system"], "required": true },
+				"lcdschedule": { "type": "boolean", "required": true },
+				"lcdon": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "required": true },
+				"lcdoff": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "required": true },
+				"lcdcycle": { "type": "integer", "minimum": 0, "maximum": 3600, "required": true },
+				"lcdtemps": { "type": "boolean", "required": true },
+				"lcdfans": { "type": "boolean", "required": true },
+				"lcdcpu": { "type": "boolean", "required": true },
+				"lcdgpu": { "type": "boolean", "required": true },
+				"lcdpools": { "type": "boolean", "required": true },
+				"lcdnetwork": { "type": "boolean", "required": true },
+				"lcddisks": { "type": "boolean", "required": true },
+				"lcdclock": { "type": "boolean", "required": true },
+				"lcduptime": { "type": "boolean", "required": true },
+				"lcdsystem": { "type": "boolean", "required": true }
 			}
 		}
 	},

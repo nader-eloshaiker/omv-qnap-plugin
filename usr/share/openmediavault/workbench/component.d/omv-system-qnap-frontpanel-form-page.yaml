@@ -84,27 +84,347 @@ data:
         name: haslcd
         value: false
         submitValue: false
-      - type: checkbox
-        name: lcd
-        label: _("Use the front LCD")
-        value: true
-        hint: _("Shows the NAS name and status, temperatures, fan speeds, pools and the network address. The bottom button (Select) shows the next page, the top button (Enter) the previous one.")
+      - type: divider
+        title: _("Front LCD")
         modifiers:
           - type: visible
             constraint:
               operator: truthy
               arg0:
                 prop: haslcd
-      - type: numberInput
+      - type: checkbox
+        name: lcd
+        label: _("Use the front LCD")
+        value: true
+        hint: _("The bottom button (Select) shows the next page, the top button (Enter) the previous one.")
+        modifiers:
+          - type: visible
+            constraint:
+              operator: truthy
+              arg0:
+                prop: haslcd
+      - type: select
         name: lcdtimeout
-        label: _("Turn the LCD off after (seconds)")
+        label: _("Turn the LCD off")
         value: 60
-        hint: _("Without a button press. Press either button to turn it back on.")
+        hint: _("After this long without a button press. Press either button to turn it back on.")
+        store:
+          data:
+            - - 30
+              - _("30 seconds")
+            - - 60
+              - _("1 minute")
+            - - 120
+              - _("2 minutes")
+            - - 300
+              - _("5 minutes")
+            - - 600
+              - _("10 minutes")
+            - - 1800
+              - _("30 minutes")
+            - - 0
+              - _("Never (stays on)")
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: checkbox
+        name: lcdschedule
+        label: _("Keep the LCD off outside set hours")
+        value: false
+        hint: _("Outside these hours it stays dark; a button press still lights it for a while.")
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: textInput
+        name: lcdon
+        label: _("LCD on from")
+        value: "07:00"
         validators:
-          min: 10
-          max: 3600
-          patternType: integer
           required: true
+          pattern:
+            pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+            errorData: _("Use 24-hour time, for example 07:00.")
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: and
+                arg0:
+                  operator: truthy
+                  arg0:
+                    prop: lcd
+                arg1:
+                  operator: truthy
+                  arg0:
+                    prop: lcdschedule
+      - type: textInput
+        name: lcdoff
+        label: _("LCD off from")
+        value: "23:00"
+        validators:
+          required: true
+          pattern:
+            pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+            errorData: _("Use 24-hour time, for example 23:00.")
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: and
+                arg0:
+                  operator: truthy
+                  arg0:
+                    prop: lcd
+                arg1:
+                  operator: truthy
+                  arg0:
+                    prop: lcdschedule
+      - type: select
+        name: lcdstart
+        label: _("Start page")
+        value: status
+        hint: _("Shown when the LCD turns back on.")
+        store:
+          data:
+            - - status
+              - _("Name and status")
+            - - temps
+              - _("Temperatures")
+            - - fans
+              - _("Fan speeds")
+            - - cpu
+              - _("Processor and memory use")
+            - - gpu
+              - _("Graphics card use and memory")
+            - - pools
+              - _("Storage pools")
+            - - network
+              - _("Network address")
+            - - disks
+              - _("Disk temperatures by bay")
+            - - clock
+              - _("Date and time")
+            - - uptime
+              - _("Uptime and load")
+            - - system
+              - _("OpenMediaVault and plugin versions")
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: select
+        name: lcdcycle
+        label: _("Change page by itself")
+        value: 0
+        store:
+          data:
+            - - 0
+              - _("Off")
+            - - 5
+              - _("Every 5 seconds")
+            - - 10
+              - _("Every 10 seconds")
+            - - 30
+              - _("Every 30 seconds")
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: checkbox
+        name: lcdtemps
+        label: _("Show temperatures")
+        value: true
+        hint: _("CPU, inside the case, warmest and coolest disk")
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: checkbox
+        name: lcdfans
+        label: _("Show fan speeds")
+        value: true
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: checkbox
+        name: lcdcpu
+        label: _("Show processor and memory use")
+        value: true
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: checkbox
+        name: lcdgpu
+        label: _("Show graphics card use and memory")
+        value: true
+        hint: _("NVIDIA or AMD; left out when there is none")
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: checkbox
+        name: lcdpools
+        label: _("Show storage pools")
+        value: true
+        hint: _("One page each, with its health and how full it is.")
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: checkbox
+        name: lcdnetwork
+        label: _("Show network address")
+        value: true
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: checkbox
+        name: lcddisks
+        label: _("Show disk temperatures by bay")
+        value: false
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: checkbox
+        name: lcdclock
+        label: _("Show date and time")
+        value: false
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: checkbox
+        name: lcduptime
+        label: _("Show uptime and load")
+        value: false
+        modifiers:
+          - type: visible
+            constraint:
+              operator: and
+              arg0:
+                operator: truthy
+                arg0:
+                  prop: haslcd
+              arg1:
+                operator: truthy
+                arg0:
+                  prop: lcd
+      - type: checkbox
+        name: lcdsystem
+        label: _("Show OpenMediaVault and plugin versions")
+        value: false
         modifiers:
           - type: visible
             constraint:

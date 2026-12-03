@@ -166,9 +166,74 @@
 		},
 		"lcdtimeout": {
 			"type": "integer",
-			"minimum": 10,
+			"minimum": 0,
 			"maximum": 3600,
 			"default": 60
+		},
+		"lcdstart": {
+			"type": "string",
+			"enum": ["status", "temps", "fans", "cpu", "gpu", "pools", "network", "disks", "clock", "uptime", "system"],
+			"default": "status"
+		},
+		"lcdschedule": {
+			"type": "boolean",
+			"default": false
+		},
+		"lcdon": {
+			"type": "string",
+			"pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+			"default": "07:00"
+		},
+		"lcdoff": {
+			"type": "string",
+			"pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+			"default": "23:00"
+		},
+		"lcdcycle": {
+			"type": "integer",
+			"minimum": 0,
+			"maximum": 3600,
+			"default": 0
+		},
+		"lcdtemps": {
+			"type": "boolean",
+			"default": true
+		},
+		"lcdfans": {
+			"type": "boolean",
+			"default": true
+		},
+		"lcdcpu": {
+			"type": "boolean",
+			"default": true
+		},
+		"lcdgpu": {
+			"type": "boolean",
+			"default": true
+		},
+		"lcdpools": {
+			"type": "boolean",
+			"default": true
+		},
+		"lcdnetwork": {
+			"type": "boolean",
+			"default": true
+		},
+		"lcddisks": {
+			"type": "boolean",
+			"default": false
+		},
+		"lcdclock": {
+			"type": "boolean",
+			"default": false
+		},
+		"lcduptime": {
+			"type": "boolean",
+			"default": false
+		},
+		"lcdsystem": {
+			"type": "boolean",
+			"default": false
 		},
 		"beep": {
 			"type": "boolean",
