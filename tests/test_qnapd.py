@@ -1194,6 +1194,39 @@ class TestPackaging(unittest.TestCase):
                     checked += 1
         self.assertGreater(checked, 20)
 
+    def test_select_options_are_value_label_pairs(self):
+        # In a YAML flow list a comma inside a label splits it into more
+        # items: "Quiet (slower fans, runs ...)" showed as '_("Quiet
+        # (slower fans' in the Fan mode list.
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("python3-yaml not installed")
+        pattern = os.path.join(HERE, os.pardir, "usr", "share",
+                               "openmediavault", "workbench", "**", "*.yaml")
+        checked = 0
+
+        def walk(node, page):
+            nonlocal checked
+            if isinstance(node, dict):
+                data = (node.get("store") or {}).get("data") \
+                    if isinstance(node.get("store"), dict) else None
+                for option in data or []:
+                    if isinstance(option, list):
+                        self.assertEqual(len(option), 2,
+                                         "%s: %r" % (page, option))
+                        checked += 1
+                for value in node.values():
+                    walk(value, page)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value, page)
+
+        for page in glob.glob(pattern, recursive=True):
+            with open(page) as f:
+                walk(yaml.safe_load(f), page)
+        self.assertGreater(checked, 4)
+
     PEP440ISH = re.compile(r"^\d+(\.\d+)*$")
 
     def test_changelog_version(self):
