@@ -633,6 +633,33 @@ class TestDiskLeds(FakeSysfs):
         self.assertEqual([(dev, slot) for _, _, dev, slot in leds.slots],
                          [("sda", "bay1"), (None, "bay2")])
 
+    def test_bay_map_by_controller_port(self):
+        # TS-877: bays sit on several controllers, in reverse port order.
+        def disk(dev, root, ata, port_no):
+            path = "devices/pci0000:00/%s/0000:12:00.0/%s/host0/" \
+                "target0:0:0/0:0:0:0/block/%s" % (root, ata, dev)
+            put(self.root, path + "/stat", "1 0 0 0 1 0 0 0 0 0 0")
+            link(self.root, "block/" + dev, path)
+            put(self.root, "class/ata_port/%s/port_no" % ata, str(port_no))
+        for f in ("sda", "sdb"):
+            os.remove(os.path.join(self.root, "block", f))
+        disk("sda", "0000:00:03.4", "ata33", 1)   # bay 2
+        disk("sdb", "0000:00:03.4", "ata34", 2)   # bay 1
+        disk("sdc", "0000:00:03.3", "ata22", 2)   # SSD bay 1
+        for name in ("hdd3", "ssd1", "m2ssd1"):
+            led = "class/leds/qnap8528::" + name
+            put(self.root, led + "/brightness", "0")
+            put(self.root, led + "/trigger", "none")
+        leds = qnapd.DiskLeds(model="TS-877")
+        self.assertEqual([(slot, dev) for _, _, dev, slot in leds.slots],
+                         [("bay1", "sdb"), ("bay2", "sda"), ("bay3", None),
+                          ("ssd1", "sdc"), ("m2ssd1", None)])
+        self.assertEqual([s["label"] for s in leds.snapshot()],
+                         ["Bay 1", "Bay 2", "Bay 3", "SSD bay 1",
+                          "M.2 slot 1"])
+        # Other models keep bay N = ataN.
+        self.assertEqual(qnapd.DiskLeds().slots[0][2:], (None, "bay1"))
+
     def test_locate_blinks_red_then_expires(self):
         leds = qnapd.DiskLeds()
         put(self.root, "run/locate.json",
