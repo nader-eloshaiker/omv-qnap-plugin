@@ -1,3 +1,13 @@
+openmediavault-qnap (8.0.13) stable; urgency=low
+
+  * Status page and dashboard grid: rows sorted by what they are (fan,
+    fan power, storage, temperature), then by name in natural order
+    (Bay 2 before Bay 10).
+  * TS-877: the CPU fans and System fans duty rows were labelled
+    "QM2 power" on the Status page.
+
+ -- Nader Eloshaiker <1904325+nader-eloshaiker@users.noreply.github.com>  Thu, 03 Dec 2026 22:41:01 +1100
+
 openmediavault-qnap (8.0.12) stable; urgency=low
 
   * Proxmox kernel: Set up drivers and the install script also install
