@@ -38,6 +38,7 @@ import logging
 import os
 import re
 import select
+import shutil
 import signal
 import socket
 import statistics
@@ -1906,11 +1907,22 @@ def header_packages(release):
     future kernels of the same line, so DKMS can rebuild the drivers."""
     pve = re.match(r"^(\d+)\.(\d+)\.\S*-pve$", release)
     if pve:
+        # Debian's linux-headers pull in the compiler (linux-compiler-gcc-*);
+        # proxmox-headers don't, and dkms only recommends one, so a fresh
+        # OMV on the Proxmox kernel has no gcc and the drivers fail to build.
         return ["proxmox-headers-" + release,
-                "proxmox-headers-%s.%s" % pve.groups()]
+                "proxmox-headers-%s.%s" % pve.groups(), "gcc"]
     # Debian: 6.12.48+deb13-amd64 / 6.1.0-18-cloud-amd64 -> amd64 / cloud-amd64
     flavour = re.sub(r"^\d+-", "", release.split("-", 1)[-1])
     return ["linux-headers-" + release, "linux-headers-" + flavour]
+
+
+def build_ready(release):
+    """Headers for this kernel, and on the Proxmox kernel a compiler too
+    (see header_packages), so DKMS can build the drivers."""
+    if not os.path.isdir(os.path.join(MODULES_DIR, release, "build")):
+        return False
+    return not release.endswith("-pve") or shutil.which("gcc") is not None
 
 
 def driver_packages():
@@ -2163,8 +2175,7 @@ def cmd_info(args):
                        glob.glob(sysfs("class", "leds", DRIVER + "::*"))),
         "qm2_loaded": os.path.isdir(sysfs("module", "qm2mod")),
         "kernel": os.uname().release,
-        "headers": os.path.isdir(os.path.join(MODULES_DIR, os.uname().release,
-                                              "build")),
+        "headers": build_ready(os.uname().release),
         "header_packages": header_packages(os.uname().release),
         "driver_packages": driver_packages(),
         "qm2": [{"name": card.name, "model": card.attr("model"),

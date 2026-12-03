@@ -67,12 +67,14 @@ hwmon_present() {
 }
 
 # Same choice as header_packages() in qnapd: this kernel's headers plus
-# the metapackage that brings them for later kernels, so DKMS can rebuild.
+# the metapackage that brings them for later kernels, so DKMS can rebuild,
+# and gcc on the Proxmox kernel.
 header_packages() {
     local release flavour
     release="$(uname -r)"
     if [[ $release =~ ^([0-9]+)\.([0-9]+)\..*-pve$ ]]; then
-        echo "proxmox-headers-$release proxmox-headers-${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+        # proxmox-headers don't bring a compiler (Debian's linux-headers do).
+        echo "proxmox-headers-$release proxmox-headers-${BASH_REMATCH[1]}.${BASH_REMATCH[2]} gcc"
     else
         flavour="${release#*-}"
         flavour="$(sed -E 's/^[0-9]+-//' <<< "$flavour")"
@@ -199,7 +201,7 @@ drivers() {
 
     say "Installing the files needed to build the drivers (kernel headers)"
     apt_get --yes --no-install-recommends install "${headers[@]}" ||
-        apt_get --yes --no-install-recommends install "${headers[0]}" ||
+        apt_get --yes --no-install-recommends install "${headers[0]}" "${headers[@]:2}" ||
         warn "The kernel headers could not be installed; the drivers may not build."
 
     say "Installing and building the drivers (this can take a few minutes)"

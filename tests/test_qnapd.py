@@ -1060,7 +1060,7 @@ class TestHeaders(unittest.TestCase):
     def test_proxmox_kernel(self):
         self.assertEqual(qnapd.header_packages("7.0.14-24-pve"),
                          ["proxmox-headers-7.0.14-24-pve",
-                          "proxmox-headers-7.0"])
+                          "proxmox-headers-7.0", "gcc"])
 
     def test_debian_kernels(self):
         self.assertEqual(qnapd.header_packages("6.12.48+deb13-amd64"),
@@ -1157,6 +1157,19 @@ class TestInfo(FakeSysfs):
         self.assertTrue(info["headers"])
         self.assertEqual(info["kernel"], os.uname().release)
         self.assertEqual(len(info["header_packages"]), 2)
+
+    def test_proxmox_kernel_needs_a_compiler(self):
+        self.addCleanup(setattr, qnapd, "MODULES_DIR", qnapd.MODULES_DIR)
+        qnapd.MODULES_DIR = os.path.join(self.root, "modules")
+        release = "6.17.13-21-pve"
+        os.makedirs(os.path.join(qnapd.MODULES_DIR, release, "build"))
+        with unittest.mock.patch.object(qnapd.shutil, "which",
+                                        lambda name: None):
+            self.assertFalse(qnapd.build_ready(release))
+        with unittest.mock.patch.object(qnapd.shutil, "which",
+                                        lambda name: "/usr/bin/" + name):
+            self.assertTrue(qnapd.build_ready(release))
+        self.assertFalse(qnapd.build_ready("6.17.13-22-pve"))
 
     def test_identity_cached_for_the_boot(self):
         vpd = "devices/platform/qnap8528/vpd/"
