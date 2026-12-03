@@ -27,6 +27,7 @@ Sub-commands:
   status    Print the current readings (from the daemon, or read live).
   info      Print driver / hardware information.
   failsafe  Drive all fans to full speed (used by ExecStopPost).
+  release   Hand the fans back to the EC and QM2 cards (used on removal).
   collectd  Feed the daemon's readings to collectd's exec plugin (graphs).
 """
 
@@ -2495,6 +2496,42 @@ def failsafe(service_result=None, qm2=None):
     return 0
 
 
+def release(qm2=None):
+    """Hand the fans back to the hardware when the plugin is removed.
+
+    Each qnap8528 fan group goes back to the EC's automatic mode
+    (pwmN_enable = 2, driver 1.28 and later), the state the NAS boots into
+    without the plugin; a group without pwmN_enable stays at full speed.
+    QM2 card fans the plugin controlled (useqm2) go back to the card.
+    The package's prerm runs this after stopping qnapd: a running qnapd
+    takes the fans back at its next PWM write.
+    """
+    hw = Hardware()
+    for path in hw.pwm_paths():
+        enable = path + "_enable"
+        try:
+            if not os.path.exists(enable):
+                raise OSError("no %s (qnap8528 older than 1.28)"
+                              % os.path.basename(enable))
+            write(enable, 2)
+            log.info("%s handed back to the EC", os.path.basename(path))
+        except OSError as e:
+            log.warning("%s stays at full speed: %s",
+                        os.path.basename(path), e)
+            try:
+                write(path, PWM_MAX)
+            except OSError:
+                pass
+    if qm2 is None:
+        qm2 = load_settings_or_default().use["qm2"]
+    for card in hw.qm2_cards() if qm2 else []:
+        try:
+            card.restore_default()
+        except OSError as e:
+            log.warning("Could not hand %s fan back: %s", card.name, e)
+    return 0
+
+
 # --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
@@ -2935,6 +2972,10 @@ def cmd_failsafe(args):
     return failsafe(os.environ.get("SERVICE_RESULT"))
 
 
+def cmd_release(args):
+    return release()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="qnapd", description=__doc__,
                                      formatter_class=argparse.
@@ -2949,6 +2990,9 @@ def main(argv=None):
         p.add_argument("--json", action="store_true")
         p.set_defaults(func=func)
     sub.add_parser("failsafe").set_defaults(func=cmd_failsafe)
+    sub.add_parser("release", help="hand the fans back to the EC and the "
+                   "QM2 cards (package removal; stop qnapd first)"
+                   ).set_defaults(func=cmd_release)
     sub.add_parser("collectd").set_defaults(func=cmd_collectd)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,

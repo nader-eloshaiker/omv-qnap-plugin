@@ -1,3 +1,13 @@
+openmediavault-qnap (8.0.17) stable; urgency=low
+
+  * Uninstalling the plugin now stops qnapd. Before, apt remove left it
+    running from the deleted program until the next reboot.
+  * On removal the fans go back to the NAS's own automatic control
+    (qnap8528 1.28 or later; older drivers leave them at full speed) and
+    QM2 card fans back to the card. New command: qnapd release.
+
+ -- Nader Eloshaiker <1904325+nader-eloshaiker@users.noreply.github.com>  Fri, 04 Dec 2026 10:41:30 +1100
+
 openmediavault-qnap (8.0.16) stable; urgency=low
 
   * Front LCD: the GPU page shows the temperature on drivers that report

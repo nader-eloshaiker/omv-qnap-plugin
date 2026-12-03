@@ -66,6 +66,12 @@ datamodel via `confdb/create.d/conf.service.qnap.sh` instead.
 - The postinst `touch`es the plugin's salt files first: salt only re-reads
   states whose mtime changed, and dpkg stamps files with the changelog
   date, so rebuilding the same version would otherwise keep a stale state.
+- prerm `remove`/`deconfigure`: stop `qnapd` (its ExecStopPost failsafe
+  sets full speed), run `qnapd release` to hand the fan groups back to
+  the EC's automatic mode (`pwmN_enable` = 2, qnap8528 1.28+; older
+  drivers leave full speed) and QM2 fans to their cards, then disable the
+  unit. `--no-start` means debhelper adds no stop of its own: up to 8.0.16
+  `apt remove` left qnapd running from the deleted binary until reboot.
 - postrm `remove`: drop the collectd config and restart collectd. `purge`:
   config node, `/etc/qnapd`, RRD data, graph images, module-load and grub
   files (+ `update-grub`).

@@ -354,6 +354,18 @@ class TestDaemon(FakeSysfs):
         self.assertEqual(get(self.root, self.ec + "/pwm1"), "255")
         self.assertEqual(get(self.root, self.led + "/trigger"), "timer")
 
+    def test_release_hands_fans_to_the_ec(self):
+        put(self.root, self.ec + "/pwm1_enable", "1")
+        qnapd.release(qm2=False)
+        self.assertEqual(get(self.root, self.ec + "/pwm1_enable"), "2")
+
+    def test_release_without_pwm_enable_leaves_full_speed(self):
+        # qnap8528 before 1.28 has no way back to EC control.
+        qnapd.release(qm2=False)
+        self.assertEqual(get(self.root, self.ec + "/pwm1"), "255")
+        self.assertFalse(os.path.exists(
+            os.path.join(self.root, self.ec, "pwm1_enable")))
+
     def test_failsafe_with_a_broken_config_file(self):
         # A config that is valid JSON but not an object made Settings()
         # raise before the fans were set; now they go to full speed first.
@@ -494,6 +506,11 @@ class TestQm2(FakeQm2):
         self.assertEqual(get(self.root, "devices/platform/qm2.0/fan_default"),
                          "1")
         self.assertEqual(get(self.root, self.ec + "/pwm1"), "255")
+
+    def test_release_hands_card_back(self):
+        qnapd.release(qm2=True)
+        self.assertEqual(get(self.root, "devices/platform/qm2.0/fan_default"),
+                         "1")
 
     def test_disabled_hands_card_back_on_start(self):
         d = self.daemon(useqm2=False)
