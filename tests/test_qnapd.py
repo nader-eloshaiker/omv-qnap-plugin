@@ -86,6 +86,23 @@ class TestHardware(FakeSysfs):
         temps = [t for _, _, t in qnapd.Hardware().system_temps()]
         self.assertEqual(temps, [38.0, 31.0])
 
+    def test_ec_cpu_sensor_left_out_on_models_that_report_the_cpu(self):
+        hw = qnapd.Hardware()
+        hw._model = "TS-877"
+        self.assertEqual([n for n, _, _ in hw.system_temps()], ["temp6"])
+        hw._model = "TS-253D"
+        self.assertEqual([n for n, _, _ in hw.system_temps()],
+                         ["temp1", "temp6"])
+
+    def test_placeholder_ec_sensors_dropped(self):
+        # TS-877: unpopulated channels all read 17 C.
+        for n in (8, 19, 20, 21, 22, 23):
+            put(self.root, "class/hwmon/hwmon3/temp%d_input" % n, "17000\n")
+        put(self.root, "class/hwmon/hwmon3/temp7_input", "31000\n")
+        temps = [(n, t) for n, _, t in qnapd.Hardware().system_temps()]
+        self.assertEqual(temps, [("temp1", 38.0), ("temp6", 31.0),
+                                 ("temp7", 31.0)])
+
     def test_cpu_prefers_package(self):
         self.assertEqual(qnapd.Hardware().cpu_temps(),
                          [("cpu", "Package id 0", 50.0)])
