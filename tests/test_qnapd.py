@@ -263,6 +263,11 @@ class TestDaemon(FakeSysfs):
         # ... and shows its real value.
         self.assertIn(45.0, [r["value"] for r in rows
                              if r["name"] == "temp7"])
+        # Its full-speed point, in real degrees, for the Overview bars.
+        limits = {r["name"]: r["limit"] for r in rows
+                  if r["source"] == "system"}
+        self.assertEqual(limits["temp7"], 65)
+        self.assertEqual(limits["temp6"], 55)
         put(self.root, "identity.json", json.dumps({"model": "TS-253D"}))
         readings, _ = qnapd.collect(qnapd.Hardware(), qnapd.Settings({}))
         self.assertIn(45.0, readings["system"])

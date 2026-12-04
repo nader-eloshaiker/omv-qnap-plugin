@@ -39,6 +39,7 @@ class OMVRpcServiceQnap extends \OMV\Rpc\ServiceAbstract
 		$this->registerMethod("getTasks");
 		$this->registerMethod("setupDrivers");
 		$this->registerMethod("getStatus");
+		$this->registerMethod("getOverview");
 		$this->registerMethod("getDevice");
 		$this->registerMethod("getProcessorMemory");
 		$this->registerMethod("getExpansion");
@@ -305,6 +306,55 @@ class OMVRpcServiceQnap extends \OMV\Rpc\ServiceAbstract
 		$status = $this->qnapd(["status", "--json"]);
 		return $this->friendlyRows($status['rows'] ?? [],
 			$status['slots'] ?? []);
+	}
+
+	/**
+	 * Live bars for the Overview page and dashboard widget, as rows of
+	 * {kind, label, level, text, warn}: fan duty per fan group, then each
+	 * temperature as a share of the reading that sends the fans to full
+	 * speed. level is 0-100 (the bar does not clamp); warn is the level at
+	 * which the bar turns to the warning colour (10 degrees below that
+	 * limit), 0 for never. text goes through the workbench template
+	 * engine, so it holds only numbers and fixed words, never names.
+	 */
+	public function getOverview($params, $context)
+	{
+		$this->validateMethodContext($context, ["role" => OMV_ROLE_ADMINISTRATOR]);
+		$status = $this->qnapd(["status", "--json"]);
+		$rows = $this->friendlyRows($status['rows'] ?? [],
+			$status['slots'] ?? []);
+		$groups = count(array_filter($rows, function($r) {
+			return $r['type'] === "pwm" && $r['name'] !== "pwm" &&
+				substr($r['name'], -4) !== "-pwm";
+		}));
+		$duty = [];
+		$temps = [];
+		foreach ($rows as $row) {
+			$value = $row['value'] ?? null;
+			if ($row['type'] === "pwm") {
+				// With fan groups (TS-877) "Fan power" is just the highest.
+				if ($groups > 0 && $row['name'] === "pwm") {
+					continue;
+				}
+				$known = is_numeric($value);
+				$duty[] = ["kind" => $row['kind'], "label" => $row['label'],
+					"level" => $known ? max(0, min(100, (float)$value)) : 0,
+					"text" => $known ? sprintf("%d %%", $value) :
+						gettext("No reading"),
+					"warn" => 0];
+			} else if ($row['type'] === "temperature") {
+				$limit = $row['limit'] ?? null;
+				if (!is_numeric($value) || !is_numeric($limit) || $limit <= 10) {
+					continue;
+				}
+				$temps[] = ["kind" => $row['kind'], "label" => $row['label'],
+					"level" => max(0, min(100, round(100 * $value / $limit, 1))),
+					"text" => sprintf(gettext("%s °C, full speed at %d °C"),
+						round($value, 1), $limit),
+					"warn" => round(100 * ($limit - 10) / $limit, 1)];
+			}
+		}
+		return array_merge($duty, $temps);
 	}
 
 	/**

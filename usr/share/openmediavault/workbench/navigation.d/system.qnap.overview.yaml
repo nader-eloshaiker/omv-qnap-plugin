@@ -1,0 +1,8 @@
+version: "1.0"
+type: navigation-item
+data:
+  path: "system.qnap.overview"
+  text: _("Overview")
+  position: 5
+  icon: "mdi:gauge"
+  url: "/system/qnap/overview"

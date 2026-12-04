@@ -1,0 +1,31 @@
+version: "1.0"
+type: dashboard-widget
+data:
+  id: d736c692-3f30-40a8-86c9-d70f6c205a14
+  type: datatable
+  reloadPeriod: 5000
+  permissions:
+    role:
+      - admin
+  title: _("QNAP fan duty & temperatures")
+  description: _("Displays the QNAP fan duty and each temperature as bars against the point where the fans go to full speed.")
+  datatable:
+    columns:
+      - name: _("Sensor")
+        prop: label
+        sortable: false
+        flexGrow: 2
+      - name: _("Level")
+        prop: level
+        sortable: false
+        flexGrow: 4
+        cellTemplateName: progressBar
+        cellTemplateConfig:
+          text: "{{ text }}"
+          warningThreshold: "{{ warn }}"
+    sorters: []
+    store:
+      proxy:
+        service: Qnap
+        get:
+          method: getOverview

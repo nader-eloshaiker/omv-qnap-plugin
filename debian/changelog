@@ -5,6 +5,10 @@ openmediavault-qnap (8.0.17) stable; urgency=low
   * On removal the fans go back to the NAS's own automatic control
     (qnap8528 1.28 or later; older drivers leave them at full speed) and
     QM2 card fans back to the card. New command: qnapd release.
+  * New Overview page (System > QNAP, first tile) and dashboard widget:
+    live bars for the fan duty of each fan group and for every
+    temperature against the reading that sends the fans to full speed.
+    A bar turns to the warning colour within 10 degrees of that point.
 
  -- Nader Eloshaiker <1904325+nader-eloshaiker@users.noreply.github.com>  Fri, 04 Dec 2026 10:41:30 +1100
 

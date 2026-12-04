@@ -1,0 +1,36 @@
+version: "1.0"
+type: component
+data:
+  name: omv-system-qnap-overview-datatable-page
+  type: datatablePage
+  config:
+    autoReload: 5000
+    hasHeader: false
+    hasFooter: false
+    hasSearchField: false
+    selectionType: none
+    limit: 0
+    sorters: []
+    stateId: 3f56c06b-7113-40f0-9500-d845d588d1d6
+    store:
+      proxy:
+        service: Qnap
+        get:
+          method: getOverview
+    columns:
+      - name: _("What")
+        prop: kind
+        sortable: false
+        flexGrow: 1
+      - name: _("Sensor")
+        prop: label
+        sortable: false
+        flexGrow: 1
+      - name: _("Level")
+        prop: level
+        sortable: false
+        flexGrow: 5
+        cellTemplateName: progressBar
+        cellTemplateConfig:
+          text: "{{ text }}"
+          warningThreshold: "{{ warn }}"

@@ -2046,9 +2046,13 @@ class FanCurve:
 # Daemon
 # --------------------------------------------------------------------------
 
-def temp_row(source, name, label, value):
+def temp_row(source, name, label, value, offset=0):
+    """limit: the reading at which every fan goes to full speed (the
+    source's critical limit; plus the offset of an EC sensor that sits on
+    a component, as it counts that much cooler)."""
     return {"type": "temperature", "source": source, "name": name,
-            "label": label or name, "value": round(value, 1), "unit": "°C"}
+            "label": label or name, "value": round(value, 1), "unit": "°C",
+            "limit": CRITICAL[source] + offset}
 
 
 def collect(hw, settings, disks=None, now=None):
@@ -2065,7 +2069,8 @@ def collect(hw, settings, disks=None, now=None):
     readings = {src: [t - (offsets.get(name, 0) if src == "system" else 0)
                       for name, _, t in values]
                 for src, values in sensors.items()}
-    rows = [temp_row(src, name, label, t)
+    rows = [temp_row(src, name, label, t,
+                     offsets.get(name, 0) if src == "system" else 0)
             for src in SOURCES for name, label, t in sensors[src]]
     return readings, rows
 
