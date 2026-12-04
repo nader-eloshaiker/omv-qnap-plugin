@@ -17,7 +17,7 @@ a disk only sleeps if nothing touches it for the whole spindown time.
 
 Some drives ignore their spindown time even when nothing touches them
 (seen with WD Red drives). For those, the separate
-[openmediavault-spindown](https://nader-eloshaiker.github.io/omv-spindown-plugin/)
+[openmediavault-spindown](https://nader-eloshaiker.github.io/omv-spindown-site/)
 plugin watches disk activity and puts idle disks to sleep itself.
 
 ## What the plugin does

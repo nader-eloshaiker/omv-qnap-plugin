@@ -483,7 +483,7 @@ is complete first.
 time in **Storage > Disks** (select a disk, edit). Some settings and
 tools keep disks awake; see [Letting disks sleep](../disk-sleep.md). If a
 disk still never sleeps, the separate
-[openmediavault-spindown](https://nader-eloshaiker.github.io/omv-spindown-plugin/)
+[openmediavault-spindown](https://nader-eloshaiker.github.io/omv-spindown-site/)
 plugin puts it to sleep after its spindown time.
 
 ---
