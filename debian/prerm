@@ -1,0 +1,45 @@
+#!/bin/sh
+#
+# This file is part of openmediavault-qnap.
+#
+# openmediavault-qnap is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# any later version.
+#
+# openmediavault-qnap is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with openmediavault-qnap. If not, see <http://www.gnu.org/licenses/>.
+
+set -e
+
+case "$1" in
+    remove|deconfigure)
+        # dh_installsystemd runs with --no-start (salt starts the unit), so
+        # it adds no stop here. Without this, qnapd kept running from the
+        # deleted binary until reboot.
+        if [ -d /run/systemd/system ]; then
+            deb-systemd-invoke stop qnapd.service >/dev/null 2>&1 || true
+        fi
+        # The stop leaves the fans at full speed (ExecStopPost failsafe);
+        # hand them back to the EC, as after a boot without the plugin.
+        if command -v qnapd >/dev/null 2>&1; then
+            qnapd release || true
+        fi
+        deb-systemd-helper disable qnapd.service >/dev/null 2>&1 || true
+    ;;
+    upgrade|failed-upgrade)
+    ;;
+    *)
+        echo "prerm called with unknown argument '$1'" >&2
+        exit 1
+    ;;
+esac
+
+#DEBHELPER#
+
+exit 0
